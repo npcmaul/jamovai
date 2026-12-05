@@ -1,0 +1,322 @@
+"""SQLite Tier-1 static concept cache (audio-ready for Slice 1.3)."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from app.config import get_cache_path
+from app.schemas.explain import ExplainContextPayload
+
+SEED_STATIC_CONCEPTS: dict[str, str] = {
+    "ttest.option.student_t": (
+        "Student's independent t-test compares the means of two separate groups by pooling their "
+        "spread into a single shared variance estimate. It works best when both groups have "
+        "similar variability and roughly normal distributions."
+    ),
+    "ttest.option.welch_t": (
+        "Welch's t-test compares two group means without assuming equal variances. It adjusts the "
+        "degrees of freedom downward whenever one group spreads out much wider than the other, "
+        "making it the safer default when Levene's test fails."
+    ),
+    "ttest.option.levene": (
+        "Levene's test checks whether two groups have roughly equal variances around their means. "
+        "A p-value below 0.05 signals unequal variances, which means you should interpret Welch's "
+        "t-test instead of Student's t-test."
+    ),
+    "ttest.option.shapiro_wilk": (
+        "The Shapiro-Wilk test checks whether the data or within-group residuals follow a normal "
+        "bell-shaped distribution. A p-value below 0.05 suggests a departure from normality, so "
+        "you may want to cross-check with a non-parametric test like Mann-Whitney U."
+    ),
+    "ttest.option.cohens_d": (
+        "Cohen's d measures effect size by expressing the difference between two group means in "
+        "units of their pooled standard deviation. Values around 0.2 are considered small, 0.5 "
+        "medium, and 0.8 or larger are large practical differences."
+    ),
+    "ttest.results.student.t": (
+        "Student's t-statistic is the ratio of the difference between group means to the pooled "
+        "standard error of that difference. Larger absolute values mean the observed gap stands "
+        "further above random sampling noise."
+    ),
+    "ttest.results.welch.t": (
+        "Welch's t-statistic measures how many unpooled standard errors separate the two group "
+        "means. Unlike Student's t, it estimates each group's variance separately so unequal "
+        "spreads do not distort the test."
+    ),
+    "ttest.results.student.df": (
+        "Student's degrees of freedom equal the total sample size minus two, reflecting the two "
+        "group means estimated from the data. Higher degrees of freedom make the t distribution "
+        "narrower and closer to a standard normal curve."
+    ),
+    "ttest.results.welch.df": (
+        "Welch's degrees of freedom use the Welch-Satterthwaite approximation, which lowers the "
+        "effective degrees of freedom when group variances or sample sizes differ. That penalty "
+        "keeps the false positive rate accurate under unequal variances."
+    ),
+    "ttest.results.student.p": (
+        "Student's p-value gives the probability of seeing a mean gap at least this large if both "
+        "populations truly had the same mean and equal variance. Always check Levene's test first "
+        "and prefer Welch's p-value whenever group variances differ."
+    ),
+    "ttest.results.welch.p": (
+        "Welch's p-value is the probability of observing a difference at least this extreme under "
+        "the null hypothesis of equal population means, without requiring equal group variances. "
+        "A value below 0.05 provides evidence of a real difference between groups."
+    ),
+    "ttest.results.student.cohens_d": (
+        "Cohen's d reports how large the gap between the two groups is in pooled standard "
+        "deviation units. While a p-value tells you whether an effect is unlikely by chance, "
+        "Cohen's d tells you whether the difference is practically meaningful."
+    ),
+    "ttest.results.welch.cohens_d": (
+        "Cohen's d quantifies the standardized magnitude of the mean difference between the two "
+        "groups. Reading it alongside Welch's p-value helps separate practical importance from "
+        "statistical significance."
+    ),
+    "ttest.assumptions.levene.p": (
+        "Levene's p-value tests the null hypothesis that both groups have equal population "
+        "variances. When this p-value falls below 0.05, equal variance is violated and Welch's "
+        "t-test should be used instead of Student's t-test."
+    ),
+    "ttest.assumptions.levene.badge": (
+        "This homogeneity diagnostic summarizes Levene's test at the 0.05 threshold. When a "
+        "variance violation badge appears, Student's pooled standard error can be misleading, so "
+        "rely on Welch's row in the t-test table."
+    ),
+    "ttest.assumptions.shapiro.p": (
+        "The Shapiro-Wilk p-value tests whether the within-group residuals or individual group "
+        "scores depart significantly from a normal distribution. A p-value of 0.05 or higher "
+        "indicates that normality is plausible for the t-test."
+    ),
+    "ttest.option.boxplot": (
+        "Toggling the boxplot option draws a side-by-side distribution chart of each group's "
+        "median, interquartile range, whiskers, and outliers. It helps you spot unequal group "
+        "spreads visually before trusting Student's t-test."
+    ),
+    "ttest.plot.boxplot": (
+        "A group boxplot displays each group's median line, interquartile range box, and Tukey "
+        "whiskers side by side. Comparing box heights lets you visually spot unequal group "
+        "spreads, skewness, and potential outliers at a glance."
+    ),
+    "ttest.plot.boxplot.median": (
+        "The horizontal line inside the box marks the group median, where half the observations "
+        "fall above and half fall below. Comparing the median line against the mean diamond helps "
+        "reveal skewness or extreme scores pulling the average."
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class StaticConceptEntry:
+    concept_id: str
+    text: str
+    audio_pcm: bytes | None = None
+    sample_rate: int | None = None
+    updated_at: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class CachedAudioEntry:
+    concept_id: str
+    provider: str
+    voice: str
+    speed_key: str
+    sample_rate: int
+    audio_pcm: bytes
+    updated_at: float
+
+
+def _format_speed_key(speed: float) -> str:
+    return f"{speed:.2f}"
+
+
+def should_use_tier1_cache(payload: ExplainContextPayload) -> bool:
+    """Decide whether a request should be served directly from the Tier-1 static cache."""
+    if payload.comprehension_tier != "initial":
+        return False
+    if payload.refinement_direction != "none":
+        return False
+    if payload.revision_step > 0:
+        return False
+    if not payload.dataset_loaded:
+        return False
+    if payload.mode == "static_concept":
+        return True
+    if payload.analysis is None:
+        return True
+    if payload.target.kind == "option_control" and payload.results_summary is None:
+        return True
+    return False
+
+
+class StaticConceptCache:
+    """SQLite-backed Tier-1 static concept cache seeded with beginner spoken definitions."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self._explicit_path = path
+        self._lock = threading.Lock()
+        self._initialized_path: Path | None = None
+
+    @property
+    def path(self) -> Path:
+        return self._explicit_path if self._explicit_path is not None else get_cache_path()
+
+    def _connect(self, target: Path) -> sqlite3.Connection:
+        parent = target.parent
+        parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(parent, 0o700)
+        return sqlite3.connect(str(target), check_same_thread=False)
+
+    def _ensure_initialized(self) -> None:
+        target = self.path
+        if self._initialized_path == target and target.exists():
+            return
+        with self._lock:
+            if self._initialized_path == target and target.exists():
+                return
+            now = time.time()
+            with contextlib.closing(self._connect(target)) as conn, conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS static_concepts (
+                        concept_id TEXT PRIMARY KEY,
+                        text TEXT NOT NULL,
+                        audio_pcm BLOB,
+                        sample_rate INTEGER,
+                        updated_at REAL NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS static_concept_audio (
+                        concept_id TEXT NOT NULL,
+                        provider TEXT NOT NULL,
+                        voice TEXT NOT NULL,
+                        speed_key TEXT NOT NULL,
+                        sample_rate INTEGER NOT NULL,
+                        audio_pcm BLOB NOT NULL,
+                        updated_at REAL NOT NULL,
+                        PRIMARY KEY (concept_id, provider, voice, speed_key)
+                    )
+                    """
+                )
+                conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO static_concepts
+                        (concept_id, text, audio_pcm, sample_rate, updated_at)
+                    VALUES (?, ?, NULL, NULL, ?)
+                    """,
+                    [(cid, text, now) for cid, text in SEED_STATIC_CONCEPTS.items()],
+                )
+                conn.commit()
+            self._initialized_path = target
+
+    def get(self, concept_id: str) -> StaticConceptEntry | None:
+        self._ensure_initialized()
+        with self._lock, contextlib.closing(self._connect(self.path)) as conn, conn:
+            row = conn.execute(
+                """
+                SELECT concept_id, text, audio_pcm, sample_rate, updated_at
+                FROM static_concepts
+                WHERE concept_id = ?
+                """,
+                (concept_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return StaticConceptEntry(
+            concept_id=str(row[0]),
+            text=str(row[1]),
+            audio_pcm=bytes(row[2]) if row[2] is not None else None,
+            sample_rate=int(row[3]) if row[3] is not None else None,
+            updated_at=float(row[4]),
+        )
+
+    def put(
+        self,
+        concept_id: str,
+        text: str,
+        *,
+        audio_pcm: bytes | None = None,
+        sample_rate: int | None = None,
+    ) -> None:
+        self._ensure_initialized()
+        now = time.time()
+        with self._lock, contextlib.closing(self._connect(self.path)) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO static_concepts (concept_id, text, audio_pcm, sample_rate, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(concept_id) DO UPDATE SET
+                    text = excluded.text,
+                    audio_pcm = excluded.audio_pcm,
+                    sample_rate = excluded.sample_rate,
+                    updated_at = excluded.updated_at
+                """,
+                (concept_id, text, audio_pcm, sample_rate, now),
+            )
+            conn.commit()
+
+    def get_audio(
+        self,
+        concept_id: str,
+        provider: str,
+        voice: str,
+        speed: float,
+    ) -> CachedAudioEntry | None:
+        self._ensure_initialized()
+        speed_key = _format_speed_key(speed)
+        with self._lock, contextlib.closing(self._connect(self.path)) as conn, conn:
+            row = conn.execute(
+                """
+                SELECT concept_id, provider, voice, speed_key, sample_rate, audio_pcm, updated_at
+                FROM static_concept_audio
+                WHERE concept_id = ? AND provider = ? AND voice = ? AND speed_key = ?
+                """,
+                (concept_id, provider, voice, speed_key),
+            ).fetchone()
+        if row is None:
+            return None
+        return CachedAudioEntry(
+            concept_id=str(row[0]),
+            provider=str(row[1]),
+            voice=str(row[2]),
+            speed_key=str(row[3]),
+            sample_rate=int(row[4]),
+            audio_pcm=bytes(row[5]),
+            updated_at=float(row[6]),
+        )
+
+    def put_audio(
+        self,
+        concept_id: str,
+        provider: str,
+        voice: str,
+        speed: float,
+        sample_rate: int,
+        audio_pcm: bytes,
+    ) -> None:
+        self._ensure_initialized()
+        speed_key = _format_speed_key(speed)
+        now = time.time()
+        with self._lock, contextlib.closing(self._connect(self.path)) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO static_concept_audio
+                    (concept_id, provider, voice, speed_key, sample_rate, audio_pcm, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(concept_id, provider, voice, speed_key) DO UPDATE SET
+                    sample_rate = excluded.sample_rate,
+                    audio_pcm = excluded.audio_pcm,
+                    updated_at = excluded.updated_at
+                """,
+                (concept_id, provider, voice, speed_key, sample_rate, audio_pcm, now),
+            )
+            conn.commit()

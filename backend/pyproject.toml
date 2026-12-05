@@ -1,0 +1,42 @@
+[project]
+name = "jamovai-backend"
+version = "0.1.0"
+description = "JamovAI local statistical compute, AI explainer, and TTS backend"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "httpx>=0.28.0",
+    "kokoro-onnx>=0.4.9",
+    "numpy>=2.1.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.20",
+    "scipy>=1.14.0",
+    "uvicorn[standard]>=0.32.0",
+    "websockets>=14.0",
+]
+
+[project.optional-dependencies]
+piper = [
+    "piper-tts>=1.2.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[tool.uv]
+python-preference = "only-managed"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

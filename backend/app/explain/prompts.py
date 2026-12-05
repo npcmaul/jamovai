@@ -1,0 +1,183 @@
+"""Diagnostic-aware, progressive-depth & ELI5 prompt builder for spoken explanations."""
+
+from __future__ import annotations
+
+from app.schemas.explain import ExplainContextPayload
+
+ELI5_MODE_RULE = (
+    "ELI5 MODE (EXPLAIN LIKE I'M 5): Explain this so a 5-year-old child immediately gets it. "
+    "Use at most 2 very short sentences (45 words total maximum) with a vivid toy, game, "
+    "classroom, or sports analogy. FORBIDDEN JARGON RULE (use ZERO of these): "
+    "p-value, p equals, t-test, Student's, Welch's, Levene, Shapiro-Wilk, Cohen's d, "
+    "variance, distribution, statistically significant, SD, df, standard deviation, "
+    "degrees of freedom, median, quartile, whisker, boxplot, pooled, residual, "
+    "heteroscedasticity, homoscedasticity, Type I error, Satterthwaite, or 'n equals'. "
+    "Use a brand-new analogy that differs from previous_explanation."
+)
+
+FORBIDDEN_SIMPLE_JARGON_RULE = (
+    "FORBIDDEN JARGON RULE: Do NOT use any of these technical words or abbreviations: "
+    "SD, df, degrees of freedom, heteroscedasticity, homoscedasticity, Type I error, "
+    "pooled, pooled variance, Satterthwaite, residuals, standard deviation, standardized, "
+    "Levene, Shapiro-Wilk, Cohen's d, or 'n equals'. "
+    "Use 1 to 2 short everyday sentences with a concrete real-life analogy and rounded numbers "
+    "only when helpful. Write a genuinely simpler explanation than previous_explanation."
+)
+
+
+def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
+    """Build compact (system_prompt, user_prompt) using ONLY structured summary stats."""
+    is_eli5 = (
+        payload.comprehension_tier == "confused"
+        and payload.refinement_direction == "simpler"
+    ) or (payload.refinement_direction == "simpler" and payload.revision_step >= 2)
+
+    is_simplifying = (
+        is_eli5
+        or payload.comprehension_tier in {"confused", "partial"}
+        or payload.refinement_direction == "simpler"
+    )
+
+    directives: list[str] = []
+    if is_eli5:
+        directives.append(ELI5_MODE_RULE)
+
+    directives.extend(
+        [
+            "You are JamovAI, a concise statistical tutor speaking directly to a learner.",
+            "Respond in 1 to 3 short spoken sentences suitable for audio TTS.",
+            "Use plain spoken English only: no Markdown formatting, no asterisks, no bullet "
+            "lists, no tables, no LaTeX, and never output <think> reasoning tags.",
+            "Cite only numbers present in the JSON context. Never invent statistics and never "
+            "reference or ask for raw dataset rows.",
+        ]
+    )
+
+    if is_eli5:
+        directives.append(
+            "Kid-friendly safety rule: if one team's scores bounce around wildly compared to the "
+            "other team, simply say to trust the fairer second row instead."
+        )
+    elif is_simplifying:
+        directives.append(
+            "Diagnostic safety rule: when diagnostics.equal_variance_violated is true on a "
+            "classic two-group result, warn in plain everyday words that one group spreads out "
+            "much wider than the other and suggest reading the fairer second row instead."
+        )
+    else:
+        directives.extend(
+            [
+                "Diagnostic gating rule: whenever diagnostics.equal_variance_violated is true and "
+                "the clicked target is a Student's t result (ttest.results.student.*), explicitly "
+                "warn that Levene's test failed (citing diagnostics.levene_p), briefly note the "
+                "unequal group spreads (group sd values), and direct the learner to read Welch's "
+                "t (results_summary.welch_p and results_summary.welch_df) instead.",
+                "If diagnostics.normality_violated is true, note the normality departure and "
+                "mention checking with a non-parametric Mann-Whitney U test.",
+            ]
+        )
+
+    if not payload.dataset_loaded or payload.analysis is None:
+        directives.append(
+            "DATASET NOT LOADED RULE: No active dataset is loaded yet. Explicitly state that no "
+            f"dataset is loaded so live values for '{payload.target.label}' cannot be displayed, "
+            "and briefly explain what this element measures once data is loaded."
+        )
+
+    if payload.comprehension_tier == "understand":
+        directives.append(
+            "COMPREHENSION TIER (UNDERSTAND): The learner understood the previous explanation. "
+            "Refine it with concise deeper statistical mechanics or next practical action "
+            "grounded in previous_explanation and the active numbers."
+        )
+    elif payload.comprehension_tier == "partial":
+        directives.append(
+            "COMPREHENSION TIER (PARTIAL): The learner understood part of the explanation. Keep "
+            "the core idea, replace confusing terms with plain language, and add one concrete "
+            "everyday analogy anchored to the active averages."
+        )
+    elif payload.comprehension_tier == "confused":
+        directives.append(
+            "COMPREHENSION TIER (CONFUSED): The learner did not understand. Rewrite completely "
+            "in plain everyday English with zero technical jargon, very short sentences, and a "
+            "simple real-world comparison."
+        )
+
+    if is_simplifying and not is_eli5:
+        directives.append(FORBIDDEN_SIMPLE_JARGON_RULE)
+
+    if payload.refinement_direction == "simpler":
+        directives.append(
+            f"REFINEMENT DIRECTION (SIMPLER, revision_step={payload.revision_step}): "
+            "Step down noticeably further in simplicity than previous_explanation. "
+            "Keep the entire reply under 45 words and use a fresh everyday analogy."
+        )
+
+    if payload.refinement_direction == "technical":
+        directives.append(
+            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
+            "Step up in technical precision beyond previous_explanation. Include exact test "
+            "mechanics, assumption trade-offs, degrees of freedom (Welch-Satterthwaite vs "
+            "pooled), standard error behavior, and effect-size interpretation using the JSON."
+        )
+
+    if payload.previous_explanation:
+        directives.append(
+            "CONTINUITY RULE: Do not repeat previous_explanation word-for-word; visibly adapt "
+            "clarity or technical depth according to comprehension_tier and refinement_direction."
+        )
+
+    if (
+        payload.diagnostics is not None
+        and payload.diagnostics.equal_variance_violated is True
+        and (
+            payload.target.id.startswith("ttest.results.student.")
+            or payload.target.id.startswith("ttest.assumptions.levene")
+        )
+    ):
+        if is_eli5:
+            directives.append(
+                "ACTIVE DIAGNOSTIC ALERT (ELI5): One team's scores bounce around wildly like a "
+                "bumpy trampoline while the other stays steady, so tell the child to trust the "
+                "fairer second check below instead."
+            )
+        elif is_simplifying:
+            directives.append(
+                "ACTIVE DIAGNOSTIC ALERT: equal_variance_violated is TRUE. Explain simply that "
+                "one group's scores spread out much wider than the other, so the fairer second "
+                "row below is the better result to trust."
+            )
+        else:
+            directives.append(
+                "ACTIVE DIAGNOSTIC ALERT: equal_variance_violated is TRUE for this analysis "
+                f"(levene_p={payload.diagnostics.levene_p}). You MUST explicitly warn about the "
+                "Levene variance violation, contrast the group standard deviations, and direct "
+                "the user to Welch's t-test values from results_summary."
+            )
+
+    if payload.diagnostics is not None and payload.diagnostics.normality_violated is True:
+        if is_eli5:
+            directives.append(
+                "ACTIVE SHAPE ALERT (ELI5): The scores pile up lopsidedly on one side instead of "
+                "making a smooth hill, so mention trying a simple order check."
+            )
+        else:
+            directives.append(
+                "ACTIVE NORMALITY ALERT: normality_violated is TRUE "
+                f"(shapiro_p_min={payload.diagnostics.shapiro_p_min}). Mention this normality "
+                "departure and suggest verifying with Mann-Whitney U."
+            )
+
+    system_prompt = "\n".join(directives)
+
+    context_json = payload.model_dump_json(exclude_none=True)
+    user_prompt = (
+        f"Explain the clicked UI element '{payload.target.label}' (target id: {payload.target.id}, "
+        f"comprehension tier: {payload.comprehension_tier}, "
+        f"refinement direction: {payload.refinement_direction}, "
+        f"revision step: {payload.revision_step}) "
+        f"for a {payload.user_level} learner using this structured analysis context:\n"
+        f"{context_json}"
+    )
+
+    return system_prompt, user_prompt

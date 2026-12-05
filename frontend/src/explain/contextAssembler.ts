@@ -1,0 +1,285 @@
+import type { IndependentTTestOptions, IndependentTTestResponse } from "../types/api";
+import type {
+  ComprehensionTier,
+  ExplainAnalysisSummary,
+  ExplainContextPayload,
+  ExplainDiagnosticsSummary,
+  ExplainMode,
+  ExplainResultsSummary,
+  ExplainTarget,
+  ExplainTargetKind,
+  ExplainUserLevel,
+  RefinementDirection,
+} from "../types/explain";
+
+const VALID_KINDS = new Set<ExplainTargetKind>([
+  "option_control",
+  "table_cell",
+  "diagnostic_badge",
+  "plot_region",
+  "ui_text",
+]);
+
+const READABLE_TEXT_SELECTOR =
+  "h1,h2,h3,h4,h5,h6,p,span,label,th,td,button,legend,code,text,li,dt,dd,figcaption";
+
+const IGNORED_CONTAINER_TAGS = new Set([
+  "HTML",
+  "BODY",
+  "MAIN",
+  "SECTION",
+  "ARTICLE",
+  "ASIDE",
+  "HEADER",
+  "FOOTER",
+  "NAV",
+  "TABLE",
+  "TBODY",
+  "THEAD",
+  "TR",
+  "UL",
+  "OL",
+  "DIV",
+  "FORM",
+]);
+
+let requestCounter = 0;
+
+export function createExplainRequestId(): string {
+  requestCounter += 1;
+  const rand = Math.random().toString(36).slice(2, 6);
+  return `exp_${Date.now().toString(36)}_${requestCounter}_${rand}`;
+}
+
+export function createSpeakRequestId(): string {
+  requestCounter += 1;
+  const rand = Math.random().toString(36).slice(2, 6);
+  return `spk_${Date.now().toString(36)}_${requestCounter}_${rand}`;
+}
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+}
+
+function parseScalarValue(raw: string | undefined): string | number | boolean | null | undefined {
+  if (raw === undefined || raw === "") {
+    return undefined;
+  }
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  const numeric = Number(raw);
+  if (Number.isFinite(numeric) && raw.trim() !== "") {
+    return numeric;
+  }
+  return raw;
+}
+
+export function extractExplainTargetFromElement(element: Element): ExplainTarget | null {
+  const id = element.getAttribute("data-explain-id")?.trim();
+  const kindRaw = element.getAttribute("data-explain-kind")?.trim() as
+    | ExplainTargetKind
+    | undefined;
+  if (!id || !kindRaw || !VALID_KINDS.has(kindRaw)) {
+    return null;
+  }
+
+  const label = element.getAttribute("data-explain-label")?.trim() || id;
+  const parentComponent =
+    element.getAttribute("data-explain-parent")?.trim() || "JamovAI Workspace";
+  const rawVal = element.getAttribute("data-explain-value");
+  const value = parseScalarValue(rawVal === null ? undefined : rawVal);
+
+  const target: ExplainTarget = {
+    id,
+    kind: kindRaw,
+    label,
+    parent_component: parentComponent,
+  };
+  if (value !== undefined) {
+    target.value = value;
+  }
+  return target;
+}
+
+export interface ResolvedExplainTarget {
+  target: ExplainTarget;
+  anchor: Element;
+}
+
+/**
+ * Resolve any Ctrl/Cmd+Clicked DOM or SVG element into a privacy-safe ExplainTarget + anchor.
+ *
+ * Precedence:
+ * 1. Ignore clicks inside the ExplainBubble portal or modal dialogs.
+ * 2. Privacy Guard: raw dataset preview cells (`data-raw-data-cell="true"`) NEVER read cell text;
+ *    they emit column-level metadata only (`dataset.column.<colName>`).
+ * 3. Explicit statistical targets (`[data-explain-id]`).
+ * 4. Universal readable UI text elements (`h1`–`h6`, `p`, `span`, `label`, `th`, `td`, `button`,
+ *    `legend`, `code`, `text`, etc.) with 1..140 chars of clean text.
+ */
+export function resolveExplainTargetFromOrigin(origin: Element): ResolvedExplainTarget | null {
+  if (origin.closest("#explain-bubble-root, [role='dialog']")) {
+    return null;
+  }
+
+  const rawCell = origin.closest("[data-raw-data-cell='true']");
+  if (rawCell) {
+    const colName = rawCell.getAttribute("data-column-name")?.trim() || "dataset_column";
+    const colKind = rawCell.getAttribute("data-column-kind")?.trim() || "value";
+    const colSlug = slugify(colName) || "column";
+    return {
+      anchor: rawCell,
+      target: {
+        id: `dataset.column.${colSlug}`,
+        kind: "ui_text",
+        label: `Column ${colName} (${colKind})`,
+        parent_component: "Dataset Preview",
+      },
+    };
+  }
+
+  const explicitEl = origin.closest("[data-explain-id]");
+  if (explicitEl) {
+    const target = extractExplainTargetFromElement(explicitEl);
+    if (target) {
+      return { target, anchor: explicitEl };
+    }
+  }
+
+  const candidate = origin.closest(READABLE_TEXT_SELECTOR);
+  if (!candidate || IGNORED_CONTAINER_TAGS.has(candidate.tagName.toUpperCase())) {
+    return null;
+  }
+  if (candidate.closest("[data-raw-data-cell='true']")) {
+    return null;
+  }
+
+  const cleanedText = (candidate.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (cleanedText.length < 1 || cleanedText.length > 140) {
+    return null;
+  }
+
+  const section =
+    candidate.closest("[data-explain-section]")?.getAttribute("data-explain-section")?.trim() ||
+    "JamovAI Workspace";
+  const textSlug = slugify(cleanedText) || "item";
+
+  return {
+    anchor: candidate,
+    target: {
+      id: `ui.text.${textSlug}`,
+      kind: "ui_text",
+      label: cleanedText.slice(0, 120),
+      parent_component: section,
+    },
+  };
+}
+
+export interface WorkspaceExplainSnapshot {
+  activeDatasetId?: string | null;
+  result: IndependentTTestResponse | null;
+  options: IndependentTTestOptions;
+}
+
+export interface AssembleExplainOptions {
+  mode?: ExplainMode;
+  userLevel?: ExplainUserLevel;
+  requestId?: string;
+  audioEnabled?: boolean;
+  comprehensionTier?: ComprehensionTier;
+  refinementDirection?: RefinementDirection;
+  revisionStep?: number;
+  previousExplanation?: string | null;
+}
+
+/**
+ * Assemble a strict, privacy-safe ExplainContextPayload from canonical store summaries.
+ * NEVER reads previewRows or any raw per-observation dataset rows.
+ */
+export function assembleExplainPayload(
+  target: ExplainTarget,
+  snapshot: WorkspaceExplainSnapshot,
+  opts: AssembleExplainOptions = {},
+): ExplainContextPayload {
+  const requestId = opts.requestId ?? createExplainRequestId();
+  const mode: ExplainMode = opts.mode ?? "spoken_concise";
+  const userLevel: ExplainUserLevel = opts.userLevel ?? "beginner";
+  const audioEnabled = opts.audioEnabled ?? false;
+  const comprehensionTier: ComprehensionTier = opts.comprehensionTier ?? "initial";
+  const refinementDirection: RefinementDirection = opts.refinementDirection ?? "none";
+  const revisionStep = opts.revisionStep ?? 0;
+  const res = snapshot.result;
+  const datasetLoaded =
+    snapshot.activeDatasetId !== undefined ? snapshot.activeDatasetId !== null : res !== null;
+
+  const payload: ExplainContextPayload = {
+    request_id: requestId,
+    mode,
+    user_level: userLevel,
+    audio_enabled: audioEnabled,
+    comprehension_tier: comprehensionTier,
+    refinement_direction: refinementDirection,
+    revision_step: revisionStep,
+    previous_explanation: opts.previousExplanation ?? null,
+    dataset_loaded: datasetLoaded,
+    target,
+  };
+
+  if (!datasetLoaded || !res) {
+    return payload;
+  }
+
+  const optionsEnabled = (
+    Object.entries(snapshot.options) as [keyof IndependentTTestOptions, boolean][]
+  )
+    .filter(([, enabled]) => enabled)
+    .map(([key]) => key);
+
+  const analysis: ExplainAnalysisSummary = {
+    test_id: "independent_ttest",
+    dependent_var: res.analysis.dependent_var,
+    grouping_var: res.analysis.grouping_var,
+    group_order: [...res.analysis.group_order],
+    n_used: res.analysis.n_used,
+    n_missing: res.analysis.n_missing,
+    groups: res.descriptives.map((g) => ({
+      name: g.name,
+      n: g.n,
+      mean: g.mean,
+      sd: g.sd,
+      median: g.median,
+    })),
+    options_enabled: optionsEnabled,
+  };
+
+  const diagnostics: ExplainDiagnosticsSummary = {
+    levene_p: res.diagnostics.levene_p,
+    equal_variance_violated: res.diagnostics.equal_variance_violated,
+    shapiro_p_min: res.diagnostics.shapiro_p_min,
+    normality_violated: res.diagnostics.normality_violated,
+    recommended_test: res.diagnostics.recommended_test,
+  };
+
+  const studentRow = res.ttest_rows.find((row) => row.test_key === "student");
+  const welchRow = res.ttest_rows.find((row) => row.test_key === "welch");
+
+  const resultsSummary: ExplainResultsSummary = {
+    student_t: studentRow?.statistic ?? null,
+    student_df: studentRow?.df ?? null,
+    student_p: studentRow?.p_value ?? null,
+    welch_t: welchRow?.statistic ?? null,
+    welch_df: welchRow?.df ?? null,
+    welch_p: welchRow?.p_value ?? null,
+    cohens_d: studentRow?.cohens_d ?? welchRow?.cohens_d ?? null,
+  };
+
+  payload.analysis = analysis;
+  payload.diagnostics = diagnostics;
+  payload.results_summary = resultsSummary;
+
+  return payload;
+}

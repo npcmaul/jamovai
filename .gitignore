@@ -1,0 +1,30 @@
+# Secrets & local runtime state
+.env
+.env.*
+!.env.example
+backend/.local/
+
+# Python / uv / caches
+backend/.venv/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+
+# Frontend / Node
+frontend/node_modules/
+frontend/dist/
+frontend/.vitest/
+frontend/coverage/
+
+# Databases & ML/TTS weight binaries
+*.db
+*.sqlite
+*.sqlite3
+*.onnx
+*.bin
+
+# OS / Editor
+.DS_Store
+*.log

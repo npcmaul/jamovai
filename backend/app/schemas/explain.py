@@ -1,0 +1,92 @@
+"""Strict privacy-preserving schemas for Click-to-Explain semantic grounding."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+ExplainTargetKind = Literal[
+    "option_control",
+    "table_cell",
+    "diagnostic_badge",
+    "plot_region",
+    "ui_text",
+]
+ExplainMode = Literal["spoken_concise", "static_concept"]
+ExplainUserLevel = Literal["beginner", "intermediate"]
+ComprehensionTier = Literal["initial", "understand", "partial", "confused"]
+RefinementDirection = Literal["none", "simpler", "technical"]
+
+
+class ExplainTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    kind: ExplainTargetKind
+    label: str = Field(min_length=1)
+    value: str | int | float | bool | None = None
+    parent_component: str = Field(min_length=1)
+
+
+class ExplainGroupSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    n: int
+    mean: float
+    sd: float
+    median: float | None = None
+
+
+class ExplainAnalysisSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    test_id: Literal["independent_ttest"] = "independent_ttest"
+    dependent_var: str
+    grouping_var: str
+    group_order: list[str]
+    n_used: int
+    n_missing: int = 0
+    groups: list[ExplainGroupSummary]
+    options_enabled: list[str]
+
+
+class ExplainDiagnosticsSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    levene_p: float | None = None
+    equal_variance_violated: bool | None = None
+    shapiro_p_min: float | None = None
+    normality_violated: bool | None = None
+    recommended_test: Literal["student", "welch"] | None = None
+
+
+class ExplainResultsSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    student_t: float | None = None
+    student_df: float | None = None
+    student_p: float | None = None
+    welch_t: float | None = None
+    welch_df: float | None = None
+    welch_p: float | None = None
+    cohens_d: float | None = None
+
+
+class ExplainContextPayload(BaseModel):
+    """Privacy-safe structured payload sent to the explanation pipeline (zero raw rows)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str = Field(min_length=1)
+    mode: ExplainMode = "spoken_concise"
+    user_level: ExplainUserLevel = "beginner"
+    audio_enabled: bool = True
+    comprehension_tier: ComprehensionTier = "initial"
+    refinement_direction: RefinementDirection = "none"
+    revision_step: int = Field(default=0, ge=0, le=6)
+    previous_explanation: str | None = Field(default=None, max_length=1200)
+    dataset_loaded: bool = True
+    target: ExplainTarget
+    analysis: ExplainAnalysisSummary | None = None
+    diagnostics: ExplainDiagnosticsSummary | None = None
+    results_summary: ExplainResultsSummary | None = None

@@ -1,0 +1,145 @@
+export type ExplainTargetKind =
+  | "option_control"
+  | "table_cell"
+  | "diagnostic_badge"
+  | "plot_region"
+  | "ui_text";
+
+export type ExplainMode = "spoken_concise" | "static_concept";
+export type ExplainUserLevel = "beginner" | "intermediate";
+export type ComprehensionTier = "initial" | "understand" | "partial" | "confused";
+export type RefinementDirection = "none" | "simpler" | "technical";
+export type ExplainSource =
+  | "tier1_cache"
+  | "llm_stream"
+  | "local_context_fallback"
+  | "tts_only";
+
+export interface ExplainTarget {
+  id: string;
+  kind: ExplainTargetKind;
+  label: string;
+  value?: string | number | boolean | null;
+  parent_component: string;
+}
+
+export interface ExplainGroupSummary {
+  name: string;
+  n: number;
+  mean: number;
+  sd: number;
+  median?: number | null;
+}
+
+export interface ExplainAnalysisSummary {
+  test_id: "independent_ttest";
+  dependent_var: string;
+  grouping_var: string;
+  group_order: string[];
+  n_used: number;
+  n_missing: number;
+  groups: ExplainGroupSummary[];
+  options_enabled: string[];
+}
+
+export interface ExplainDiagnosticsSummary {
+  levene_p?: number | null;
+  equal_variance_violated?: boolean | null;
+  shapiro_p_min?: number | null;
+  normality_violated?: boolean | null;
+  recommended_test?: "student" | "welch" | null;
+}
+
+export interface ExplainResultsSummary {
+  student_t?: number | null;
+  student_df?: number | null;
+  student_p?: number | null;
+  welch_t?: number | null;
+  welch_df?: number | null;
+  welch_p?: number | null;
+  cohens_d?: number | null;
+}
+
+export interface ExplainContextPayload {
+  request_id: string;
+  mode: ExplainMode;
+  user_level: ExplainUserLevel;
+  audio_enabled?: boolean;
+  comprehension_tier?: ComprehensionTier;
+  refinement_direction?: RefinementDirection;
+  revision_step?: number;
+  previous_explanation?: string | null;
+  dataset_loaded?: boolean;
+  target: ExplainTarget;
+  analysis?: ExplainAnalysisSummary | null;
+  diagnostics?: ExplainDiagnosticsSummary | null;
+  results_summary?: ExplainResultsSummary | null;
+}
+
+export type ExplainAudioStatus = "idle" | "streaming" | "cached" | "muted" | "unavailable";
+
+export type ExplainErrorCode =
+  | "llm_not_configured"
+  | "invalid_payload"
+  | "llm_error"
+  | "connection_error";
+
+export interface AudioStatusEvent {
+  type: "audio_status";
+  request_id: string;
+  provider: string;
+  status: Exclude<ExplainAudioStatus, "idle">;
+  message: string;
+}
+
+export interface AudioChunkEvent {
+  type: "audio_chunk";
+  request_id: string;
+  clause_index: number;
+  chunk_index: number;
+  sample_rate: number;
+  encoding: "pcm_s16le";
+  data_b64: string;
+}
+
+export interface ExplainDoneEvent {
+  type: "done";
+  request_id: string;
+  source: ExplainSource;
+  full_text: string;
+  latency_ms: number;
+  ttfa_ms?: number | null;
+}
+
+export type ExplainServerEvent =
+  | {
+      type: "explain_start";
+      request_id: string;
+      source: ExplainSource;
+      target_id: string;
+      target_label: string;
+    }
+  | {
+      type: "text_delta";
+      request_id: string;
+      delta: string;
+    }
+  | {
+      type: "clause_ready";
+      request_id: string;
+      clause_index: number;
+      text: string;
+    }
+  | AudioStatusEvent
+  | AudioChunkEvent
+  | ExplainDoneEvent
+  | {
+      type: "cancelled";
+      request_id: string;
+    }
+  | {
+      type: "error";
+      request_id: string;
+      code: ExplainErrorCode;
+      message: string;
+    };
