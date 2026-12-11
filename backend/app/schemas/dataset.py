@@ -1,8 +1,9 @@
-"""Schemas for datasets and local data preview."""
+import math
+from typing import Any, Literal
 
-from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
-from pydantic import BaseModel, ConfigDict
+MAX_CELL_EDITS_PER_REQUEST = 500
 
 
 class ColumnInfo(BaseModel):
@@ -35,3 +36,34 @@ class DatasetPreviewResponse(BaseModel):
     dataset: DatasetSummary
     rows: list[dict[str, str | float | int | None]]
     preview_limit: int
+
+
+class CellEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_index: StrictInt = Field(ge=0)
+    column: str = Field(min_length=1)
+    value: str | float | int | None = None
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _reject_bool_and_non_finite(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("Cell value cannot be a boolean.")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("Cell value must be a finite number.")
+        return value
+
+
+class DatasetCellUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    edits: list[CellEdit] = Field(min_length=1, max_length=MAX_CELL_EDITS_PER_REQUEST)
+
+
+class DatasetCellUpdateResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: DatasetSummary
+    updated_rows: dict[int, dict[str, str | float | int | None]]
+    compute_ms: float

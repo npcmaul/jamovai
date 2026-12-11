@@ -11,7 +11,12 @@ from app.config import MAX_UPLOAD_BYTES, SettingsStore
 from app.explain.cache import StaticConceptCache
 from app.explain.service import handle_explain_websocket
 from app.llm.client import LLMClient, OpenAICompatibleLLMClient
-from app.schemas.dataset import DatasetListResponse, DatasetPreviewResponse
+from app.schemas.dataset import (
+    DatasetCellUpdateRequest,
+    DatasetCellUpdateResponse,
+    DatasetListResponse,
+    DatasetPreviewResponse,
+)
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.settings import (
     DevSettingsResponse,
@@ -20,7 +25,7 @@ from app.schemas.settings import (
     SettingsUpdateRequest,
 )
 from app.schemas.stats import IndependentTTestRequest, IndependentTTestResponse
-from app.stats.datasets import DatasetRegistry
+from app.stats.datasets import MAX_PREVIEW_ROWS, DatasetRegistry
 from app.stats.engine import SciPyStatsEngine, StatsEngine
 from app.tts.base import TTSProvider
 from app.tts.router import TTSProviderRouter
@@ -47,7 +52,7 @@ def create_app(
             "http://localhost:4173",
         ],
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
         allow_headers=["Content-Type"],
     )
 
@@ -78,12 +83,25 @@ def create_app(
     @app.get("/api/datasets/{dataset_id}/preview", response_model=DatasetPreviewResponse)
     def preview_dataset(
         dataset_id: str,
-        limit: int = Query(default=15, ge=1, le=200),
+        limit: int = Query(default=15, ge=1, le=MAX_PREVIEW_ROWS),
     ) -> DatasetPreviewResponse:
         record = registry.get(dataset_id)
         if record is None:
             raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
         return record.preview(limit=limit)
+
+    @app.patch("/api/datasets/{dataset_id}/cells", response_model=DatasetCellUpdateResponse)
+    def update_dataset_cells(
+        dataset_id: str,
+        payload: DatasetCellUpdateRequest,
+    ) -> DatasetCellUpdateResponse:
+        try:
+            updated = registry.update_cells(dataset_id, payload.edits)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+        return updated
 
     @app.post("/api/datasets/upload", response_model=DatasetPreviewResponse, status_code=201)
     async def upload_dataset(file: UploadFile = File(...)) -> DatasetPreviewResponse:  # noqa: B008
@@ -103,7 +121,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        return record.preview(limit=15)
+        return record.preview(limit=MAX_PREVIEW_ROWS)
 
     @app.post("/api/analyze/independent-ttest", response_model=IndependentTTestResponse)
     def analyze_independent_ttest(

@@ -1,5 +1,3 @@
-"""In-memory dataset registry, CSV parsing, and built-in sample loader."""
-
 from __future__ import annotations
 
 import csv
@@ -7,15 +5,25 @@ import io
 import math
 import re
 import secrets
+import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from app.config import DATA_DIR
-from app.schemas.dataset import ColumnInfo, DatasetPreviewResponse, DatasetSummary
+from app.schemas.dataset import (
+    CellEdit,
+    ColumnInfo,
+    DatasetCellUpdateResponse,
+    DatasetPreviewResponse,
+    DatasetSummary,
+)
+from app.stats.primitives import canonical_group_key
 
 MISSING_TOKENS = frozenset({"", "na", "n/a", "nan", "null", "none"})
+MAX_PREVIEW_ROWS = 5000
 
 
 def _normalize_cell(raw: str | None) -> str | None:
@@ -45,13 +53,11 @@ def _slugify_filename(filename: str) -> str:
 
 @dataclass(slots=True)
 class DatasetRecord:
-    """In-memory parsed dataset with typed preview rows and column metadata."""
-
     summary: DatasetSummary
     rows: list[dict[str, str | float | int | None]]
 
     def preview(self, limit: int = 15) -> DatasetPreviewResponse:
-        clamped = max(1, min(limit, 200))
+        clamped = max(1, min(limit, MAX_PREVIEW_ROWS))
         return DatasetPreviewResponse(
             dataset=self.summary,
             rows=self.rows[:clamped],
@@ -155,10 +161,73 @@ def parse_csv_bytes(
     return DatasetRecord(summary=summary, rows=typed_rows)
 
 
+def _coerce_numeric_cell(raw_text: str) -> int | float | None:
+    num = _parse_finite_float(raw_text)
+    if num is None:
+        return None
+    if num.is_integer() and "." not in raw_text and "e" not in raw_text.lower():
+        return int(num)
+    return num
+
+
+def _normalize_edit_value(value: str | float | int | None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError("Cell value cannot be a boolean.")
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("Cell value must be a finite number.")
+        return repr(value)
+    return _normalize_cell(value)
+
+
+def _cell_to_raw_text(value: str | float | int | None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return canonical_group_key(value) or None
+    return _normalize_cell(value)
+
+
+def _recompute_column(
+    rows: list[dict[str, str | float | int | None]],
+    col: str,
+) -> ColumnInfo:
+    raw_texts = [_cell_to_raw_text(row.get(col)) for row in rows]
+    non_missing = [text for text in raw_texts if text is not None]
+    missing_count = len(rows) - len(non_missing)
+    all_numeric = bool(non_missing) and all(
+        _parse_finite_float(text) is not None for text in non_missing
+    )
+    kind: Literal["numeric", "categorical"] = "numeric" if all_numeric else "categorical"
+
+    if kind == "numeric":
+        unique_vals: set[object] = {_parse_finite_float(text) for text in non_missing}
+        for row, text in zip(rows, raw_texts, strict=True):
+            row[col] = None if text is None else _coerce_numeric_cell(text)
+    else:
+        unique_vals = set(non_missing)
+        for row, text in zip(rows, raw_texts, strict=True):
+            row[col] = text
+
+    return ColumnInfo(
+        name=col,
+        kind=kind,
+        unique_count=len(unique_vals),
+        missing_count=missing_count,
+    )
+
+
 class DatasetRegistry:
     """In-memory registry of built-in and LRU-bounded user-uploaded datasets."""
 
     def __init__(self, builtin_data_dir: Path | None = None, *, max_uploads: int = 10) -> None:
+        self._lock = threading.RLock()
         self._builtin_ids: set[str] = set()
         self._datasets: dict[str, DatasetRecord] = {}
         self._upload_lru: OrderedDict[str, None] = OrderedDict()
@@ -178,25 +247,96 @@ class DatasetRegistry:
             self._builtin_ids.add(record.summary.id)
 
     def list_summaries(self) -> list[DatasetSummary]:
-        return [record.summary for record in self._datasets.values()]
+        with self._lock:
+            return [record.summary for record in self._datasets.values()]
 
     def get(self, dataset_id: str) -> DatasetRecord | None:
-        record = self._datasets.get(dataset_id)
-        if record is not None and dataset_id in self._upload_lru:
-            self._upload_lru.move_to_end(dataset_id)
-        return record
+        with self._lock:
+            record = self._datasets.get(dataset_id)
+            if record is not None and dataset_id in self._upload_lru:
+                self._upload_lru.move_to_end(dataset_id)
+            return record
 
     def register_upload(self, filename: str, content: bytes) -> DatasetRecord:
         clean_name = Path(filename or "uploaded.csv").name
         slug = _slugify_filename(clean_name)
         dataset_id = f"{slug}_{secrets.token_hex(4)}"
         record = parse_csv_bytes(content, dataset_id=dataset_id, name=clean_name)
-        self._datasets[dataset_id] = record
-        self._upload_lru[dataset_id] = None
+        with self._lock:
+            self._datasets[dataset_id] = record
+            self._upload_lru[dataset_id] = None
 
-        while len(self._upload_lru) > self._max_uploads:
-            evicted_id, _ = self._upload_lru.popitem(last=False)
-            if evicted_id not in self._builtin_ids:
-                self._datasets.pop(evicted_id, None)
+            while len(self._upload_lru) > self._max_uploads:
+                evicted_id, _ = self._upload_lru.popitem(last=False)
+                if evicted_id not in self._builtin_ids:
+                    self._datasets.pop(evicted_id, None)
 
         return record
+
+    def update_cells(
+        self,
+        dataset_id: str,
+        edits: list[CellEdit],
+    ) -> DatasetCellUpdateResponse | None:
+        start = time.perf_counter()
+        with self._lock:
+            record = self._datasets.get(dataset_id)
+            if record is None:
+                return None
+            if dataset_id in self._upload_lru:
+                self._upload_lru.move_to_end(dataset_id)
+
+            col_names = {col.name for col in record.summary.columns}
+            row_count = len(record.rows)
+            normalized_edits: list[tuple[int, str, str | None]] = []
+            for edit in edits:
+                if edit.row_index >= row_count:
+                    raise ValueError(
+                        f"Row index {edit.row_index} out of range (dataset has {row_count} rows)."
+                    )
+                if edit.column not in col_names:
+                    raise ValueError(f"Column '{edit.column}' not found in dataset.")
+                normalized_edits.append(
+                    (edit.row_index, edit.column, _normalize_edit_value(edit.value))
+                )
+
+            next_rows = [dict(row) for row in record.rows]
+            touched_columns: set[str] = set()
+            touched_row_indices: set[int] = set()
+            for row_index, column, norm_val in normalized_edits:
+                next_rows[row_index][column] = norm_val
+                touched_columns.add(column)
+                touched_row_indices.add(row_index)
+
+            next_columns: list[ColumnInfo] = []
+            for col in record.summary.columns:
+                if col.name in touched_columns:
+                    next_columns.append(_recompute_column(next_rows, col.name))
+                else:
+                    next_columns.append(col)
+
+            next_summary = DatasetSummary(
+                id=record.summary.id,
+                name=record.summary.name,
+                row_count=len(next_rows),
+                columns=next_columns,
+            )
+            self._datasets[dataset_id] = DatasetRecord(summary=next_summary, rows=next_rows)
+            changed_row_indices = set(touched_row_indices)
+            for idx, (old_row, new_row) in enumerate(zip(record.rows, next_rows, strict=True)):
+                if idx in changed_row_indices:
+                    continue
+                for col_name in touched_columns:
+                    old_val = old_row.get(col_name)
+                    new_val = new_row.get(col_name)
+                    if type(old_val) is not type(new_val) or old_val != new_val:
+                        changed_row_indices.add(idx)
+                        break
+            updated_rows = {idx: dict(next_rows[idx]) for idx in sorted(changed_row_indices)}
+
+        compute_ms = round((time.perf_counter() - start) * 1000.0, 3)
+        return DatasetCellUpdateResponse(
+            dataset=next_summary,
+            updated_rows=updated_rows,
+            compute_ms=compute_ms,
+        )

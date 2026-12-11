@@ -1,6 +1,7 @@
-import { Upload } from "lucide-react";
-import { type ChangeEvent, useRef } from "react";
+import { Maximize2, Minimize2, Upload } from "lucide-react";
+import { type ChangeEvent, useRef, useState } from "react";
 import { useWorkspaceStore } from "../store/workspaceStore";
+import { EditableSpreadsheetGrid } from "./EditableSpreadsheetGrid";
 
 export function DatasetPanel() {
   const datasets = useWorkspaceStore((s) => s.datasets);
@@ -9,9 +10,15 @@ export function DatasetPanel() {
   const previewRows = useWorkspaceStore((s) => s.previewRows);
   const isLoadingDataset = useWorkspaceStore((s) => s.isLoadingDataset);
   const uploadError = useWorkspaceStore((s) => s.uploadError);
+  const isSavingCell = useWorkspaceStore((s) => s.isSavingCell);
+  const editError = useWorkspaceStore((s) => s.editError);
   const selectDataset = useWorkspaceStore((s) => s.selectDataset);
   const clearDataset = useWorkspaceStore((s) => s.clearDataset);
   const uploadCsv = useWorkspaceStore((s) => s.uploadCsv);
+  const editDatasetCell = useWorkspaceStore((s) => s.editDatasetCell);
+  const [expanded, setExpanded] = useState(false);
+
+  const activeDataset = datasets.find((ds) => ds.id === activeDatasetId) ?? null;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -58,11 +65,31 @@ export function DatasetPanel() {
             Dataset
           </h2>
           <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-            Local preview only — raw rows stay on this machine
+            Editable local sheet - raw rows stay on this machine
           </p>
         </div>
 
-        <div>
+        <div className="flex items-center gap-1.5">
+          {previewRows.length > 0 && (
+            <button
+              type="button"
+              data-testid="toggle-sheet-expand"
+              onClick={() => setExpanded((prev) => !prev)}
+              aria-label={expanded ? "Compact spreadsheet view" : "Expand spreadsheet view"}
+              style={{
+                backgroundColor: "var(--bg-subtle)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--ink-secondary)",
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-medium transition hover:opacity-85"
+            >
+              {expanded ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -118,7 +145,7 @@ export function DatasetPanel() {
           </select>
         </div>
 
-        {uploadError && (
+        {(uploadError || editError) && (
           <div
             role="alert"
             style={{
@@ -128,7 +155,7 @@ export function DatasetPanel() {
             }}
             className="rounded-xl border px-3 py-2 text-xs"
           >
-            {uploadError}
+            {uploadError ?? editError}
           </div>
         )}
 
@@ -162,94 +189,16 @@ export function DatasetPanel() {
           </div>
         )}
 
-        <div
-          style={{ borderColor: "var(--border-hairline)" }}
-          className="max-h-52 overflow-auto rounded-xl border"
-        >
-          {previewRows.length === 0 ? (
-            <div style={{ color: "var(--ink-muted)" }} className="p-4 text-center text-xs">
-              {isLoadingDataset ? "Loading preview..." : "No dataset loaded."}
-            </div>
-          ) : (
-            <table className="w-full border-collapse text-left text-xs tabular-nums">
-              <thead
-                style={{
-                  backgroundColor: "var(--bg-subtle)",
-                  color: "var(--ink-secondary)",
-                }}
-                className="sticky top-0 text-[11px] font-semibold"
-              >
-                <tr>
-                  <th
-                    style={{ borderColor: "var(--border-hairline)", color: "var(--ink-muted)" }}
-                    className="border-b px-2.5 py-1.5"
-                  >
-                    #
-                  </th>
-                  {columns.map((col) => (
-                    <th
-                      key={col.name}
-                      style={{ borderColor: "var(--border-hairline)" }}
-                      className="border-b px-2.5 py-1.5"
-                    >
-                      {col.name}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody style={{ backgroundColor: "var(--bg-surface)" }}>
-                {previewRows.map((row, idx) => (
-                  <tr
-                    key={idx}
-                    style={{ borderColor: "var(--border-hairline)" }}
-                    className="border-b last:border-b-0"
-                  >
-                    <td
-                      data-raw-data-cell="true"
-                      data-column-name="row_index"
-                      data-column-kind="index"
-                      style={{ color: "var(--ink-muted)" }}
-                      className="px-2.5 py-1 text-[11px]"
-                    >
-                      {idx + 1}
-                    </td>
-                    {columns.map((col) => {
-                      const val = row[col.name];
-                      return (
-                        <td
-                          key={col.name}
-                          data-raw-data-cell="true"
-                          data-column-name={col.name}
-                          data-column-kind={col.kind}
-                          style={{
-                            color:
-                              col.kind === "numeric"
-                                ? "var(--ink-primary)"
-                                : "var(--ink-secondary)",
-                          }}
-                          className={`px-2.5 py-1 ${col.kind === "numeric" ? "font-mono" : ""}`}
-                        >
-                          {val === null || val === undefined ? (
-                            <span style={{ color: "var(--ink-muted)" }} className="italic">
-                              NA
-                            </span>
-                          ) : (
-                            String(val)
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-        {previewRows.length > 0 && (
-          <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-            Showing first {previewRows.length} rows.
-          </p>
-        )}
+        <EditableSpreadsheetGrid
+          key={activeDatasetId ?? "empty"}
+          columns={columns}
+          rows={previewRows}
+          totalRowCount={activeDataset?.row_count ?? previewRows.length}
+          isLoading={isLoadingDataset}
+          isSaving={isSavingCell}
+          expanded={expanded}
+          onCommitCell={editDatasetCell}
+        />
       </div>
     </section>
   );

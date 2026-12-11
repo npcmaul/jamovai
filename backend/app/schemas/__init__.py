@@ -1,7 +1,10 @@
 """Pydantic v2 request and response schemas for JamovAI."""
 
 from app.schemas.dataset import (
+    CellEdit,
     ColumnInfo,
+    DatasetCellUpdateRequest,
+    DatasetCellUpdateResponse,
     DatasetListResponse,
     DatasetPreviewResponse,
     DatasetSummary,
@@ -54,7 +57,10 @@ __all__ = [
     "AnalysisMetadata",
     "AssumptionsResult",
     "BoxplotGroupData",
+    "CellEdit",
     "ColumnInfo",
+    "DatasetCellUpdateRequest",
+    "DatasetCellUpdateResponse",
     "DatasetListResponse",
     "DatasetPreviewResponse",
     "DatasetSummary",

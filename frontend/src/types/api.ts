@@ -27,6 +27,22 @@ export interface DatasetPreviewResponse {
   preview_limit: number;
 }
 
+export interface CellEdit {
+  row_index: number;
+  column: string;
+  value: PreviewCell;
+}
+
+export interface DatasetCellUpdateRequest {
+  edits: CellEdit[];
+}
+
+export interface DatasetCellUpdateResponse {
+  dataset: DatasetSummary;
+  updated_rows: Record<string, PreviewRow>;
+  compute_ms: number;
+}
+
 export interface IndependentTTestOptions {
   student_t: boolean;
   welch_t: boolean;

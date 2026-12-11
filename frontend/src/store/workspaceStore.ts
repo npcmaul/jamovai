@@ -4,6 +4,7 @@ import {
   fetchDatasets,
   fetchDevSettings,
   fetchDevStatus,
+  patchDatasetCells,
   runDescriptives,
   runIndependentTTest,
   updateDevSettings,
@@ -19,6 +20,7 @@ import type {
   DevStatusResponse,
   IndependentTTestOptions,
   IndependentTTestResponse,
+  PreviewCell,
   PreviewRow,
   SettingsUpdateRequest,
 } from "../types/api";
@@ -54,13 +56,7 @@ function pickDefaultDescriptivesVariables(columns: ColumnInfo[]): string[] {
     .map((col) => col.name);
 }
 
-function pickDefaultVariables(columns: ColumnInfo[]): {
-  dependentVar: string;
-  groupingVar: string;
-} {
-  const numericCol = columns.find((col) => col.kind === "numeric");
-  const dependentVar = numericCol?.name ?? "";
-
+function pickGroupingCandidate(columns: ColumnInfo[], dependentVar: string): string {
   const twoLevelCat = columns.find(
     (col) => col.kind === "categorical" && col.unique_count === 2 && col.name !== dependentVar,
   );
@@ -68,9 +64,57 @@ function pickDefaultVariables(columns: ColumnInfo[]): {
     (col) => col.kind === "categorical" && col.name !== dependentVar,
   );
   const fallback = columns.find((col) => col.name !== dependentVar);
-  const groupingVar = twoLevelCat?.name ?? anyCat?.name ?? fallback?.name ?? "";
+  return twoLevelCat?.name ?? anyCat?.name ?? fallback?.name ?? "";
+}
 
-  return { dependentVar, groupingVar };
+function pickDefaultVariables(columns: ColumnInfo[]): {
+  dependentVar: string;
+  groupingVar: string;
+} {
+  const numericCol = columns.find((col) => col.kind === "numeric");
+  const dependentVar = numericCol?.name ?? "";
+  return { dependentVar, groupingVar: pickGroupingCandidate(columns, dependentVar) };
+}
+
+function reconcileSelectionsForColumns(
+  columns: ColumnInfo[],
+  state: {
+    dependentVar: string;
+    groupingVar: string;
+    descriptivesVariables: string[];
+    descriptivesSplitBy: string;
+  },
+): {
+  dependentVar: string;
+  groupingVar: string;
+  descriptivesVariables: string[];
+  descriptivesSplitBy: string;
+} {
+  const colByName = new Map(columns.map((col) => [col.name, col]));
+  const numericCols = columns.filter((col) => col.kind === "numeric");
+  const numericNames = new Set(numericCols.map((col) => col.name));
+
+  const descriptivesVariables = state.descriptivesVariables.filter((name) =>
+    numericNames.has(name),
+  );
+  const descriptivesSplitBy =
+    state.descriptivesSplitBy &&
+    colByName.has(state.descriptivesSplitBy) &&
+    !descriptivesVariables.includes(state.descriptivesSplitBy)
+      ? state.descriptivesSplitBy
+      : "";
+
+  const dependentVar = numericNames.has(state.dependentVar)
+    ? state.dependentVar
+    : (numericCols.find((col) => col.name !== state.groupingVar)?.name ??
+      numericCols[0]?.name ??
+      "");
+  const groupingVar =
+    state.groupingVar && colByName.has(state.groupingVar) && state.groupingVar !== dependentVar
+      ? state.groupingVar
+      : pickGroupingCandidate(columns, dependentVar);
+
+  return { dependentVar, groupingVar, descriptivesVariables, descriptivesSplitBy };
 }
 
 function isAbortError(error: unknown): boolean {
@@ -87,6 +131,10 @@ let activeDatasetController: AbortController | null = null;
 let datasetRequestSeq = 0;
 let activeDescriptivesController: AbortController | null = null;
 let descriptivesRequestSeq = 0;
+let activeCellEditController: AbortController | null = null;
+let cellEditQueue: Promise<void> = Promise.resolve();
+let pendingCellEditCount = 0;
+let cellEditDatasetGen = 0;
 
 function cancelInFlightAnalyses(): void {
   if (activeAnalyzeController) {
@@ -97,8 +145,15 @@ function cancelInFlightAnalyses(): void {
     activeDescriptivesController.abort();
     activeDescriptivesController = null;
   }
+  if (activeCellEditController) {
+    activeCellEditController.abort();
+    activeCellEditController = null;
+  }
   analyzeRequestSeq += 1;
   descriptivesRequestSeq += 1;
+  cellEditDatasetGen += 1;
+  pendingCellEditCount = 0;
+  cellEditQueue = Promise.resolve();
 }
 
 export interface WorkspaceState {
@@ -108,6 +163,8 @@ export interface WorkspaceState {
   columns: ColumnInfo[];
   isLoadingDataset: boolean;
   uploadError: string | null;
+  isSavingCell: boolean;
+  editError: string | null;
 
   dependentVar: string;
   groupingVar: string;
@@ -138,6 +195,7 @@ export interface WorkspaceState {
   selectDataset: (datasetId: string) => Promise<void>;
   clearDataset: () => void;
   uploadCsv: (file: File) => Promise<void>;
+  editDatasetCell: (rowIndex: number, column: string, value: PreviewCell) => Promise<boolean>;
   setDependentVar: (column: string) => void;
   setGroupingVar: (column: string) => void;
   toggleOption: (key: keyof IndependentTTestOptions) => void;
@@ -164,6 +222,8 @@ const initialDataState = {
   columns: [] as ColumnInfo[],
   isLoadingDataset: false,
   uploadError: null as string | null,
+  isSavingCell: false,
+  editError: null as string | null,
   dependentVar: "",
   groupingVar: "",
   options: { ...DEFAULT_TTEST_OPTIONS },
@@ -234,6 +294,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       isDescribing: false,
       descriptivesError: null,
       uploadError: null,
+      isSavingCell: false,
+      editError: null,
     });
   },
 
@@ -253,6 +315,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({
       isLoadingDataset: true,
       uploadError: null,
+      isSavingCell: false,
+      editError: null,
       result: null,
       isAnalyzing: false,
       analyzeError: null,
@@ -261,7 +325,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       descriptivesError: null,
     });
     try {
-      const preview = await fetchDatasetPreview(datasetId, 15, controller.signal);
+      const preview = await fetchDatasetPreview(datasetId, 5000, controller.signal);
       if (seq !== datasetRequestSeq) {
         return;
       }
@@ -320,6 +384,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         descriptivesResult: null,
         isDescribing: false,
         descriptivesError: null,
+        isSavingCell: false,
+        editError: null,
         isLoadingDataset: false,
       }));
       await get().runActiveAnalysis();
@@ -327,6 +393,85 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const message = error instanceof Error ? error.message : "CSV upload failed.";
       set({ isLoadingDataset: false, uploadError: message });
     }
+  },
+
+  editDatasetCell: async (rowIndex: number, column: string, value: PreviewCell) => {
+    const datasetId = get().activeDatasetId;
+    if (!datasetId) {
+      return false;
+    }
+    const datasetGen = cellEditDatasetGen;
+    pendingCellEditCount += 1;
+    set({ isSavingCell: true, editError: null });
+
+    const runPatch = async (): Promise<boolean> => {
+      if (datasetGen !== cellEditDatasetGen || get().activeDatasetId !== datasetId) {
+        return false;
+      }
+      const controller = new AbortController();
+      activeCellEditController = controller;
+      try {
+        const response = await patchDatasetCells(
+          datasetId,
+          [{ row_index: rowIndex, column, value }],
+          controller.signal,
+        );
+        if (datasetGen !== cellEditDatasetGen || get().activeDatasetId !== datasetId) {
+          return false;
+        }
+        set((state) => {
+          const nextRows = state.previewRows.slice();
+          for (const [idxKey, rowData] of Object.entries(response.updated_rows)) {
+            const idx = Number(idxKey);
+            if (Number.isInteger(idx) && idx >= 0 && idx < nextRows.length) {
+              nextRows[idx] = rowData;
+            }
+          }
+          const reconciled = reconcileSelectionsForColumns(response.dataset.columns, state);
+          return {
+            previewRows: nextRows,
+            columns: response.dataset.columns,
+            datasets: state.datasets.map((ds) =>
+              ds.id === response.dataset.id ? response.dataset : ds,
+            ),
+            ...reconciled,
+            result: state.activeAnalysis === "descriptives" ? null : state.result,
+            descriptivesResult:
+              state.activeAnalysis === "independent_ttest" ? null : state.descriptivesResult,
+            editError: null,
+          };
+        });
+        return true;
+      } catch (error) {
+        if (isAbortError(error) || datasetGen !== cellEditDatasetGen) {
+          return false;
+        }
+        const message = error instanceof Error ? error.message : "Failed to update cell.";
+        set({ editError: message });
+        return false;
+      } finally {
+        if (activeCellEditController === controller) {
+          activeCellEditController = null;
+        }
+        if (datasetGen === cellEditDatasetGen) {
+          pendingCellEditCount = Math.max(0, pendingCellEditCount - 1);
+          if (pendingCellEditCount === 0) {
+            set({ isSavingCell: false });
+          }
+        }
+      }
+    };
+
+    const patchPromise = cellEditQueue.then(runPatch, runPatch);
+    cellEditQueue = patchPromise.then(
+      () => undefined,
+      () => undefined,
+    );
+    const applied = await patchPromise;
+    if (applied && datasetGen === cellEditDatasetGen && get().activeDatasetId === datasetId) {
+      await get().runActiveAnalysis();
+    }
+    return applied;
   },
 
   setDependentVar: (column: string) => {
@@ -560,6 +705,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     cancelInFlightAnalyses();
     analyzeRequestSeq = 0;
     descriptivesRequestSeq = 0;
+    cellEditDatasetGen = 0;
+    pendingCellEditCount = 0;
+    cellEditQueue = Promise.resolve();
     set({
       ...initialDataState,
       options: { ...DEFAULT_TTEST_OPTIONS },

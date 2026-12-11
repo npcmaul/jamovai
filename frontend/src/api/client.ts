@@ -1,4 +1,6 @@
 import type {
+  CellEdit,
+  DatasetCellUpdateResponse,
   DatasetListResponse,
   DatasetPreviewResponse,
   DescriptivesRequest,
@@ -55,7 +57,7 @@ export async function fetchDatasets(signal?: AbortSignal): Promise<DatasetListRe
 
 export async function fetchDatasetPreview(
   datasetId: string,
-  limit = 15,
+  limit = 5000,
   signal?: AbortSignal,
 ): Promise<DatasetPreviewResponse> {
   const params = new URLSearchParams({ limit: String(limit) });
@@ -64,6 +66,20 @@ export async function fetchDatasetPreview(
     { signal },
   );
   return parseResponse<DatasetPreviewResponse>(response);
+}
+
+export async function patchDatasetCells(
+  datasetId: string,
+  edits: CellEdit[],
+  signal?: AbortSignal,
+): Promise<DatasetCellUpdateResponse> {
+  const response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}/cells`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ edits }),
+    signal,
+  });
+  return parseResponse<DatasetCellUpdateResponse>(response);
 }
 
 export async function uploadDatasetCsv(file: File): Promise<DatasetPreviewResponse> {
