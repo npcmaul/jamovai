@@ -6,6 +6,7 @@ import {
   createExplainRequestId,
   createSpeakRequestId,
 } from "../explain/contextAssembler";
+import type { AnalysisId } from "../types/api";
 import type {
   ComprehensionTier,
   ExplainAudioStatus,
@@ -140,6 +141,54 @@ export function setAudioPlayerForTests(custom: WebAudioPlayerLike | null): void 
     audioPlayer.stopAll();
   }
   audioPlayer = custom;
+}
+
+function buildFollowUpPayload(
+  state: Pick<ExplainState, "activeTarget" | "anchorElement" | "lastPayload" | "bubbleVoiceEnabled" | "streamText">,
+  nextReqId: string,
+  tier: Exclude<ComprehensionTier, "initial"> | ComprehensionTier,
+  direction: RefinementDirection,
+  step: number,
+): ExplainContextPayload | null {
+  if (!state.activeTarget) {
+    return null;
+  }
+  const wsState = useWorkspaceStore.getState();
+  const targetAnalysis: AnalysisId = state.activeTarget.id.startsWith("descriptives.")
+    ? "descriptives"
+    : state.activeTarget.id.startsWith("ttest.")
+      ? "independent_ttest"
+      : wsState.activeAnalysis;
+  const focusVariable =
+    state.anchorElement
+      ?.closest("[data-explain-variable]")
+      ?.getAttribute("data-explain-variable")
+      ?.trim() ||
+    (state.lastPayload?.analysis?.test_id === "descriptives"
+      ? state.lastPayload.analysis.dependent_var
+      : undefined);
+
+  return assembleExplainPayload(
+    state.activeTarget,
+    {
+      activeDatasetId: wsState.activeDatasetId,
+      result: wsState.result,
+      options: wsState.options,
+      activeAnalysis: targetAnalysis,
+      descriptivesResult: wsState.descriptivesResult,
+    },
+    {
+      requestId: nextReqId,
+      mode: state.lastPayload?.mode ?? "spoken_concise",
+      userLevel: state.lastPayload?.user_level ?? "beginner",
+      audioEnabled: state.bubbleVoiceEnabled,
+      comprehensionTier: tier,
+      refinementDirection: direction,
+      revisionStep: step,
+      previousExplanation: state.streamText.trim() || null,
+      focusVariable,
+    },
+  );
 }
 
 const initialActiveBubbleState = {
@@ -346,25 +395,10 @@ export const useExplainStore = create<ExplainState>((set, get) => ({
       transport.sendCancel(prevReqId);
     }
 
-    const wsState = useWorkspaceStore.getState();
-    const refinedPayload = assembleExplainPayload(
-      state.activeTarget,
-      {
-        activeDatasetId: wsState.activeDatasetId,
-        result: wsState.result,
-        options: wsState.options,
-      },
-      {
-        requestId: nextReqId,
-        mode: state.lastPayload?.mode ?? "spoken_concise",
-        userLevel: state.lastPayload?.user_level ?? "beginner",
-        audioEnabled: state.bubbleVoiceEnabled,
-        comprehensionTier: tier,
-        refinementDirection: "none",
-        revisionStep: 1,
-        previousExplanation: state.streamText.trim() || null,
-      },
-    );
+    const refinedPayload = buildFollowUpPayload(state, nextReqId, tier, "none", 1);
+    if (!refinedPayload) {
+      return;
+    }
 
     const savedLevel: SavedExplanationLevel = {
       comprehensionTier: tier,
@@ -425,25 +459,10 @@ export const useExplainStore = create<ExplainState>((set, get) => ({
       transport.sendCancel(prevReqId);
     }
 
-    const wsState = useWorkspaceStore.getState();
-    const followUpPayload = assembleExplainPayload(
-      state.activeTarget,
-      {
-        activeDatasetId: wsState.activeDatasetId,
-        result: wsState.result,
-        options: wsState.options,
-      },
-      {
-        requestId: nextReqId,
-        mode: state.lastPayload?.mode ?? "spoken_concise",
-        userLevel: state.lastPayload?.user_level ?? "beginner",
-        audioEnabled: state.bubbleVoiceEnabled,
-        comprehensionTier: nextTier,
-        refinementDirection: direction,
-        revisionStep: nextStep,
-        previousExplanation: state.streamText.trim() || null,
-      },
-    );
+    const followUpPayload = buildFollowUpPayload(state, nextReqId, nextTier, direction, nextStep);
+    if (!followUpPayload) {
+      return;
+    }
 
     const savedLevel: SavedExplanationLevel = {
       comprehensionTier: nextTier,

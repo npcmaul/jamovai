@@ -1,5 +1,6 @@
 """Strict privacy-preserving schemas for Click-to-Explain semantic grounding."""
 
+from enum import IntEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -17,6 +18,14 @@ ComprehensionTier = Literal["initial", "understand", "partial", "confused"]
 RefinementDirection = Literal["none", "simpler", "technical"]
 
 
+class ExplanationDepth(IntEnum):
+    ELI5 = 0
+    PLAIN = 1
+    BRIDGE = 2
+    STANDARD = 3
+    TECHNICAL = 4
+
+
 class ExplainTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -31,7 +40,7 @@ class ExplainGroupSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    n: int
+    n: int = Field(ge=2)
     mean: float
     sd: float
     median: float | None = None
@@ -40,9 +49,9 @@ class ExplainGroupSummary(BaseModel):
 class ExplainAnalysisSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    test_id: Literal["independent_ttest"] = "independent_ttest"
+    test_id: Literal["independent_ttest", "descriptives"] = "independent_ttest"
     dependent_var: str
-    grouping_var: str
+    grouping_var: str = ""
     group_order: list[str]
     n_used: int
     n_missing: int = 0

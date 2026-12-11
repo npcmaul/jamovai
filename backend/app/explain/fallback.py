@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from app.explain.cache import SEED_STATIC_CONCEPTS
-from app.schemas.explain import ExplainContextPayload
+from app.explain.descriptives_fallback import build_descriptives_fallback
+from app.schemas.explain import ExplainContextPayload, ExplanationDepth
 
 
 def _fmt_p(val: float | None) -> str:
@@ -20,14 +21,14 @@ def _fmt_num(val: float | None, digits: int = 2) -> str:
     return f"{val:.{digits}f}"
 
 
-def resolve_explanation_depth(payload: ExplainContextPayload) -> int:
+def resolve_explanation_depth(payload: ExplainContextPayload) -> ExplanationDepth:
     """Map (user_level, comprehension_tier, refinement_direction, revision_step) to depth 0..4.
 
-    0 = True ELI5 (<= 45 words, vivid kid-friendly analogy, zero statistical jargon)
+    0 = True ELI5 (<= 45 words, kid-friendly analogy, zero statistical jargon)
     1 = Plain everyday (short plain intuition, zero dense jargon)
-    2 = Guided plain bridge (everyday analogy + plain averages, zero dense jargon)
+    2 = Guided plain bridge (everyday analogy + plain summaries, zero dense jargon)
     3 = Standard statistical (concise Jamovi interpretation with live numbers)
-    4 = Deep technical (exact mechanics, Welch-Satterthwaite df, SE bias, sensitivity checks)
+    4 = Deep technical (exact statistical mechanics, assumptions, and sensitivity notes)
     """
     tier = payload.comprehension_tier
     direction = payload.refinement_direction
@@ -35,25 +36,27 @@ def resolve_explanation_depth(payload: ExplainContextPayload) -> int:
 
     if direction == "simpler":
         if tier == "confused":
-            return 0
+            return ExplanationDepth.ELI5
         if tier == "partial":
-            return 1
-        return 2
+            return ExplanationDepth.PLAIN
+        return ExplanationDepth.BRIDGE
 
     if direction == "technical":
         if tier == "understand":
-            return 4
+            return ExplanationDepth.TECHNICAL
         if tier == "partial":
-            return 3
-        return 2
+            return ExplanationDepth.STANDARD
+        return ExplanationDepth.BRIDGE
 
     if tier == "confused":
-        return 0 if step >= 2 else 1
+        return ExplanationDepth.ELI5 if step >= 2 else ExplanationDepth.PLAIN
     if tier == "partial":
-        return 2
+        return ExplanationDepth.BRIDGE
     if tier == "understand":
-        return 4
-    return 3 if payload.user_level == "beginner" else 4
+        return ExplanationDepth.TECHNICAL
+    if payload.user_level == "beginner":
+        return ExplanationDepth.STANDARD
+    return ExplanationDepth.TECHNICAL
 
 
 def _is_alt_eli5(payload: ExplainContextPayload) -> bool:
@@ -642,13 +645,34 @@ def _explain_dataset_or_syntax(payload: ExplainContextPayload, depth: int) -> st
             "The code drawer prints the exact Python steps matching your current checkboxes. "
             "You can copy it to repeat the same check outside this app."
         )
-    if depth == 2:
+    if analysis.test_id == "descriptives":
+        scope = (
+            f"{analysis.dependent_var} split by {analysis.grouping_var}"
+            if analysis.grouping_var
+            else analysis.dependent_var
+        )
+        if depth == ExplanationDepth.BRIDGE:
+            return (
+                f"Think of this code panel as a reproducible recipe for summarizing {scope}. "
+                "Toggling checkboxes updates the script automatically."
+            )
+        if depth == ExplanationDepth.TECHNICAL:
+            return (
+                f"This generated SciPy and NumPy script reproduces Descriptives for {scope} "
+                "with per-variable missing deletion, sample SD (ddof=1), quantiles, and optional "
+                "Shapiro-Wilk and Tukey boxplot summaries."
+            )
+        return (
+            f"This Python preview reproduces the active Descriptives summary for {scope} "
+            "using SciPy and NumPy."
+        )
+    if depth == ExplanationDepth.BRIDGE:
         return (
             f"Think of this code panel as a reproducible recipe for comparing "
             f"{analysis.dependent_var} across {analysis.grouping_var}. Toggling checkboxes "
             "updates the script automatically."
         )
-    if depth == 4:
+    if depth == ExplanationDepth.TECHNICAL:
         return (
             f"This generated SciPy and NumPy script mirrors your active options for "
             f"{analysis.dependent_var} by {analysis.grouping_var}, including listwise deletion, "
@@ -782,6 +806,12 @@ def build_context_aware_fallback(payload: ExplainContextPayload) -> str:
 
     target_id = payload.target.id
 
+    if target_id.startswith("dataset.") or target_id.startswith("syntax."):
+        return _explain_dataset_or_syntax(payload, depth)
+
+    if payload.analysis.test_id == "descriptives":
+        return build_descriptives_fallback(payload, depth)
+
     if target_id == "ttest.option.student_t":
         return _explain_student_option(payload, depth)
     if target_id == "ttest.option.welch_t":
@@ -801,8 +831,5 @@ def build_context_aware_fallback(payload: ExplainContextPayload) -> str:
         return _explain_welch_result(payload, depth)
     if target_id.startswith("ttest.results.descriptives."):
         return _explain_descriptives(payload, depth)
-
-    if target_id.startswith("dataset.") or target_id.startswith("syntax."):
-        return _explain_dataset_or_syntax(payload, depth)
 
     return _explain_generic_ui_text(payload, depth)

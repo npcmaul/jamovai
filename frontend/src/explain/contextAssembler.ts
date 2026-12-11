@@ -1,4 +1,9 @@
-import type { IndependentTTestOptions, IndependentTTestResponse } from "../types/api";
+import type {
+  AnalysisId,
+  DescriptivesResponse,
+  IndependentTTestOptions,
+  IndependentTTestResponse,
+} from "../types/api";
 import type {
   ComprehensionTier,
   ExplainAnalysisSummary,
@@ -108,18 +113,13 @@ export function extractExplainTargetFromElement(element: Element): ExplainTarget
 export interface ResolvedExplainTarget {
   target: ExplainTarget;
   anchor: Element;
+  variable?: string;
 }
 
 /**
- * Resolve any Ctrl/Cmd+Clicked DOM or SVG element into a privacy-safe ExplainTarget + anchor.
+ * Resolve a Ctrl/Cmd+Click element into a privacy-safe ExplainTarget, anchor, and optional variable.
  *
- * Precedence:
- * 1. Ignore clicks inside the ExplainBubble portal or modal dialogs.
- * 2. Privacy Guard: raw dataset preview cells (`data-raw-data-cell="true"`) NEVER read cell text;
- *    they emit column-level metadata only (`dataset.column.<colName>`).
- * 3. Explicit statistical targets (`[data-explain-id]`).
- * 4. Universal readable UI text elements (`h1`–`h6`, `p`, `span`, `label`, `th`, `td`, `button`,
- *    `legend`, `code`, `text`, etc.) with 1..140 chars of clean text.
+ * Raw preview cells (`data-raw-data-cell="true"`) emit column metadata only (`dataset.column.<col>`).
  */
 export function resolveExplainTargetFromOrigin(origin: Element): ResolvedExplainTarget | null {
   if (origin.closest("#explain-bubble-root, [role='dialog']")) {
@@ -146,7 +146,11 @@ export function resolveExplainTargetFromOrigin(origin: Element): ResolvedExplain
   if (explicitEl) {
     const target = extractExplainTargetFromElement(explicitEl);
     if (target) {
-      return { target, anchor: explicitEl };
+      const variable = explicitEl
+        .closest("[data-explain-variable]")
+        ?.getAttribute("data-explain-variable")
+        ?.trim();
+      return variable ? { target, anchor: explicitEl, variable } : { target, anchor: explicitEl };
     }
   }
 
@@ -183,6 +187,8 @@ export interface WorkspaceExplainSnapshot {
   activeDatasetId?: string | null;
   result: IndependentTTestResponse | null;
   options: IndependentTTestOptions;
+  activeAnalysis?: AnalysisId;
+  descriptivesResult?: DescriptivesResponse | null;
 }
 
 export interface AssembleExplainOptions {
@@ -194,6 +200,56 @@ export interface AssembleExplainOptions {
   refinementDirection?: RefinementDirection;
   revisionStep?: number;
   previousExplanation?: string | null;
+  focusVariable?: string;
+}
+
+const NORMALITY_ALPHA = 0.05;
+const MIN_NON_IDENTIFYING_GROUP_N = 2;
+
+function summarizeDescriptives(
+  res: DescriptivesResponse,
+  focusVariable: string | undefined,
+): { analysis: ExplainAnalysisSummary; diagnostics: ExplainDiagnosticsSummary } | null {
+  const variable =
+    focusVariable !== undefined && res.analysis.variables.includes(focusVariable)
+      ? focusVariable
+      : res.analysis.variables[0];
+  if (variable === undefined) {
+    return null;
+  }
+
+  const variableRows = res.rows.filter((row) => row.variable === variable);
+  const groups = variableRows.flatMap((row) =>
+    row.n >= MIN_NON_IDENTIFYING_GROUP_N &&
+    row.mean !== null &&
+    row.sd !== null &&
+    row.median !== null
+      ? [{ name: row.group ?? "All", n: row.n, mean: row.mean, sd: row.sd, median: row.median }]
+      : [],
+  );
+  const shapiroPs = variableRows.flatMap((row) => (row.shapiro_p !== null ? [row.shapiro_p] : []));
+  const shapiroMin = shapiroPs.length > 0 ? Math.min(...shapiroPs) : null;
+
+  const optionsEnabled = (Object.entries(res.analysis.options) as [string, boolean][])
+    .filter(([, enabled]) => enabled)
+    .map(([key]) => key);
+
+  return {
+    analysis: {
+      test_id: "descriptives",
+      dependent_var: variable,
+      grouping_var: res.analysis.split_by ?? "",
+      group_order: [...res.analysis.group_order],
+      n_used: variableRows.reduce((sum, row) => sum + row.n, 0),
+      n_missing: variableRows.reduce((sum, row) => sum + row.missing, 0),
+      groups,
+      options_enabled: optionsEnabled,
+    },
+    diagnostics: {
+      shapiro_p_min: shapiroMin,
+      normality_violated: shapiroMin === null ? null : shapiroMin < NORMALITY_ALPHA,
+    },
+  };
 }
 
 /**
@@ -214,7 +270,9 @@ export function assembleExplainPayload(
   const revisionStep = opts.revisionStep ?? 0;
   const res = snapshot.result;
   const datasetLoaded =
-    snapshot.activeDatasetId !== undefined ? snapshot.activeDatasetId !== null : res !== null;
+    snapshot.activeDatasetId !== undefined
+      ? snapshot.activeDatasetId !== null
+      : res !== null || (snapshot.descriptivesResult ?? null) !== null;
 
   const payload: ExplainContextPayload = {
     request_id: requestId,
@@ -228,6 +286,19 @@ export function assembleExplainPayload(
     dataset_loaded: datasetLoaded,
     target,
   };
+
+  if (snapshot.activeAnalysis === "descriptives") {
+    const descriptives = snapshot.descriptivesResult ?? null;
+    if (!datasetLoaded || !descriptives) {
+      return payload;
+    }
+    const summary = summarizeDescriptives(descriptives, opts.focusVariable);
+    if (summary) {
+      payload.analysis = summary.analysis;
+      payload.diagnostics = summary.diagnostics;
+    }
+    return payload;
+  }
 
   if (!datasetLoaded || !res) {
     return payload;

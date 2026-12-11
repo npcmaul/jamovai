@@ -1,8 +1,50 @@
-"""Runnable Python syntax generator mirroring active Independent Samples t-test options."""
+"""Runnable Python syntax generators mirroring active JamovAI analysis options."""
 
 from __future__ import annotations
 
+from app.schemas.descriptives import DescriptivesOptions
 from app.schemas.stats import IndependentTTestOptions
+
+
+def _csv_preamble_lines(group_numeric_var: str) -> list[str]:
+    return [
+        "MISSING = {'', 'na', 'n/a', 'nan', 'null', 'none'}",
+        "",
+        "",
+        "def is_missing(raw):",
+        "    return not isinstance(raw, str) or raw.strip().lower() in MISSING",
+        "",
+        "",
+        "def to_number(raw):",
+        "    if is_missing(raw):",
+        "        return None",
+        "    try:",
+        "        value = float(raw.strip())",
+        "    except ValueError:",
+        "        return None",
+        "    return value if math.isfinite(value) else None",
+        "",
+        "",
+        "def group_key(raw):",
+        "    if is_missing(raw):",
+        "        return ''",
+        f"    if {group_numeric_var}:",
+        "        num = to_number(raw)",
+        "        if num is None:",
+        "            return ''",
+        "        if num == 0.0:",
+        "            return '0'",
+        "        return str(int(num)) if num.is_integer() else repr(num)",
+        "    return raw.strip()",
+        "",
+        "",
+        "with open(DATASET_PATH, newline='', encoding='utf-8-sig') as f:",
+        "    rows = [",
+        "        {(k or '').strip(): v for k, v in r.items()}",
+        "        for r in csv.DictReader(f)",
+        "        if not all(is_missing(v) for v in r.values())",
+        "    ]",
+    ]
 
 
 def generate_independent_ttest_syntax(
@@ -12,6 +54,7 @@ def generate_independent_ttest_syntax(
     grouping_var: str,
     group_order: list[str],
     options: IndependentTTestOptions,
+    grouping_is_numeric: bool = False,
 ) -> str:
     """Generate clean, self-contained Python (csv + numpy + scipy.stats) matching active options."""
     g1_name = group_order[0] if len(group_order) > 0 else "Group1"
@@ -28,22 +71,17 @@ def generate_independent_ttest_syntax(
         f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
         f"DEPENDENT_VAR = {dependent_var!r}",
         f"GROUPING_VAR = {grouping_var!r}",
+        f"GROUPING_NUMERIC = {grouping_is_numeric!r}",
         f"GROUP_1, GROUP_2 = {g1_name!r}, {g2_name!r}",
         "",
-        "MISSING = {'', 'na', 'n/a', 'nan', 'null', 'none'}",
+        *_csv_preamble_lines("GROUPING_NUMERIC"),
+        "",
         "grouped = {GROUP_1: [], GROUP_2: []}",
-        "with open(DATASET_PATH, newline='', encoding='utf-8-sig') as f:",
-        "    for row in csv.DictReader(f):",
-        "        grp = (row.get(GROUPING_VAR) or '').strip()",
-        "        raw_val = (row.get(DEPENDENT_VAR) or '').strip()",
-        "        if grp not in grouped or raw_val.lower() in MISSING:",
-        "            continue",
-        "        try:",
-        "            val = float(raw_val)",
-        "        except ValueError:",
-        "            continue",
-        "        if math.isfinite(val):",
-        "            grouped[grp].append(val)",
+        "for row in rows:",
+        "    grp = group_key(row.get(GROUPING_VAR))",
+        "    val = to_number(row.get(DEPENDENT_VAR))",
+        "    if grp in grouped and val is not None:",
+        "        grouped[grp].append(val)",
         "",
         "g1 = np.asarray(grouped[GROUP_1], dtype=np.float64)",
         "g2 = np.asarray(grouped[GROUP_2], dtype=np.float64)",
@@ -151,6 +189,116 @@ def generate_independent_ttest_syntax(
                 "        f'Boxplot {label}: Q1={q1:.2f}, median={med:.2f}, Q3={q3:.2f}, '",
                 "        f'whiskers=[{inliers.min():.2f}, {inliers.max():.2f}], outliers={n_out}'",
                 "    )",
+            ]
+        )
+
+    return "\n".join(lines) + "\n"
+
+
+def generate_descriptives_syntax(
+    *,
+    dataset_name: str,
+    variables: list[str],
+    split_by: str | None,
+    group_order: list[str],
+    options: DescriptivesOptions,
+    split_by_is_numeric: bool = False,
+) -> str:
+    groups_literal = repr(list(group_order)) if split_by is not None else "[None]"
+
+    lines: list[str] = [
+        "# JamovAI - Reproducible Descriptives (Python)",
+        "import csv",
+        "import math",
+        "import sys",
+        "import numpy as np",
+        "from scipy import stats",
+        "",
+        f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
+        f"VARIABLES = {list(variables)!r}",
+        f"SPLIT_BY = {split_by!r}",
+        f"SPLIT_BY_NUMERIC = {split_by_is_numeric!r}",
+        f"GROUPS = {groups_literal}",
+        "",
+        *_csv_preamble_lines("SPLIT_BY_NUMERIC"),
+        "",
+        "",
+        "def fmt(value):",
+        "    return 'NA' if value is None or not math.isfinite(value) else f'{value:.3f}'",
+        "",
+        "",
+        "def stat(fn, x, minimum=1):",
+        "    return fmt(float(fn(x))) if x.size >= minimum else 'NA'",
+        "",
+        "",
+        "def collect(variable, group):",
+        "    values, n_missing = [], 0",
+        "    for row in rows:",
+        "        if SPLIT_BY is not None and group_key(row.get(SPLIT_BY)) != group:",
+        "            continue",
+        "        number = to_number(row.get(variable))",
+        "        if number is None:",
+        "            n_missing += 1",
+        "        else:",
+        "            values.append(number)",
+        "    return np.asarray(values, dtype=np.float64), n_missing",
+        "",
+        "for variable in VARIABLES:",
+        "    for group in GROUPS:",
+        "        x, n_missing = collect(variable, group)",
+        "        label = variable if group is None else f'{variable} [{SPLIT_BY}={group}]'",
+        "        parts = [f'n={x.size}', f'missing={n_missing}']",
+    ]
+
+    stat_specs: list[tuple[bool, str, str, int]] = [
+        (options.mean, "mean", "np.mean", 1),
+        (options.median, "median", "np.median", 1),
+        (options.sd, "sd", "lambda a: np.std(a, ddof=1)", 2),
+        (options.se, "se", "lambda a: np.std(a, ddof=1) / math.sqrt(a.size)", 2),
+        (options.minimum, "min", "np.min", 1),
+        (options.maximum, "max", "np.max", 1),
+        (options.quartiles, "q1", "lambda a: np.percentile(a, 25.0)", 1),
+        (options.quartiles, "q3", "lambda a: np.percentile(a, 75.0)", 1),
+        (options.iqr, "iqr", "lambda a: np.percentile(a, 75.0) - np.percentile(a, 25.0)", 1),
+    ]
+    for enabled, key, fn_expr, minimum in stat_specs:
+        if enabled:
+            lines.append(f"        parts.append('{key}=' + stat({fn_expr}, x, {minimum}))")
+    lines.append("        print(f'{label}: ' + ', '.join(parts))")
+
+    if options.shapiro_wilk:
+        lines.extend(
+            [
+                "",
+                "        # Normality test (Shapiro-Wilk needs 3 to 5000 observations)",
+                "        if 3 <= x.size <= 5000:",
+                "            if float(np.ptp(x)) == 0.0:",
+                "                w, p = 1.0, 1.0",
+                "            else:",
+                "                res = stats.shapiro(x)",
+                "                w, p = float(res.statistic), float(res.pvalue)",
+                "            print(f'  Shapiro-Wilk: W={w:.3f}, p={p:.5f}')",
+                "        else:",
+                "            print('  Shapiro-Wilk: NA')",
+            ]
+        )
+
+    if options.boxplot:
+        lines.extend(
+            [
+                "",
+                "        # Boxplot Tukey 5-number summary (plot with matplotlib: plt.boxplot(x))",
+                "        if x.size >= 2:",
+                "            q1, med, q3 = np.percentile(x, [25.0, 50.0, 75.0])",
+                "            iqr = q3 - q1",
+                "            low_f, high_f = q1 - 1.5 * iqr, q3 + 1.5 * iqr",
+                "            inliers = x[(x >= low_f) & (x <= high_f)]",
+                "            n_out = int(np.sum((x < low_f) | (x > high_f)))",
+                "            print(",
+                "                f'  Boxplot: Q1={q1:.2f}, median={med:.2f}, Q3={q3:.2f}, '",
+                "                f'whiskers=[{inliers.min():.2f}, {inliers.max():.2f}], '",
+                "                f'outliers={n_out}'",
+                "            )",
             ]
         )
 

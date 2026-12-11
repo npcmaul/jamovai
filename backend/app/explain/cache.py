@@ -109,6 +109,65 @@ SEED_STATIC_CONCEPTS: dict[str, str] = {
         "fall above and half fall below. Comparing the median line against the mean diamond helps "
         "reveal skewness or extreme scores pulling the average."
     ),
+    "descriptives.option.mean": (
+        "The mean adds up every valid score and divides by how many there are. It is the "
+        "balance point of the data, but a few extreme scores can pull it away from the "
+        "typical value."
+    ),
+    "descriptives.option.median": (
+        "The median is the middle score once all scores are sorted, so half the observations "
+        "sit below it and half above. It resists extreme scores, which makes it a good check "
+        "against the mean."
+    ),
+    "descriptives.option.sd": (
+        "The standard deviation measures the typical distance between a score and the mean. "
+        "A larger value means scores are more spread out around the average."
+    ),
+    "descriptives.option.se": (
+        "The standard error of the mean is the standard deviation divided by the square root "
+        "of the sample size. It tells you how precisely the sample mean estimates the true "
+        "mean."
+    ),
+    "descriptives.option.minimum": (
+        "The minimum is the smallest valid score. Compare it with plausible limits to catch "
+        "typing mistakes or sensor errors."
+    ),
+    "descriptives.option.maximum": (
+        "The maximum is the largest valid score. Compare it with plausible limits to catch "
+        "typing mistakes or sensor errors."
+    ),
+    "descriptives.option.quartiles": (
+        "Quartiles split the sorted scores into four equal parts. The first quartile has a "
+        "quarter of the scores below it and the third quartile has three quarters below it."
+    ),
+    "descriptives.option.iqr": (
+        "The interquartile range is the third quartile minus the first quartile. It measures "
+        "the spread of the middle half of the data and ignores extreme scores."
+    ),
+    "descriptives.option.shapiro_wilk": (
+        "The Shapiro-Wilk test checks whether scores look like a normal bell-shaped "
+        "distribution. A p-value below 0.05 suggests a departure from normality."
+    ),
+    "descriptives.option.boxplot": (
+        "The boxplot draws each group's median, interquartile box, whiskers, and outliers "
+        "side by side so you can compare spread and skew at a glance."
+    ),
+    "descriptives.control.variables": (
+        "Variables lists the numeric columns you can summarize. Every selected column gets "
+        "its own rows with sample size, missing count, and the chosen statistics."
+    ),
+    "descriptives.control.split_by": (
+        "Split by repeats every statistic for each level of a grouping column, so you can "
+        "compare groups side by side. Rows with a blank group value are left out."
+    ),
+    "descriptives.plot.boxplot": (
+        "A boxplot displays each group's median line, interquartile range box, and Tukey "
+        "whiskers side by side. Taller boxes mean more spread and dots flag unusual scores."
+    ),
+    "descriptives.plot.boxplot.median": (
+        "The line inside the box marks the group median, where half the observations fall "
+        "above and half below. Compare it with the mean marker to spot skew."
+    ),
 }
 
 

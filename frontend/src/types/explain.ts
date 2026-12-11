@@ -32,7 +32,7 @@ export interface ExplainGroupSummary {
 }
 
 export interface ExplainAnalysisSummary {
-  test_id: "independent_ttest";
+  test_id: "independent_ttest" | "descriptives";
   dependent_var: string;
   grouping_var: string;
   group_order: string[];

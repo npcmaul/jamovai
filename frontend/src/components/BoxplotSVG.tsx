@@ -3,10 +3,11 @@ import type { BoxplotGroupData, GroupDescriptives } from "../types/api";
 
 interface BoxplotSVGProps {
   groups: BoxplotGroupData[];
-  descriptives: GroupDescriptives[];
+  descriptives: Pick<GroupDescriptives, "name" | "sd">[];
   dependentVar: string;
-  groupingVar: string;
+  groupingVar: string | null;
   varianceViolated: boolean;
+  explainPrefix?: "ttest" | "descriptives";
 }
 
 const WIDTH = 640;
@@ -24,6 +25,7 @@ export function BoxplotSVG({
   dependentVar,
   groupingVar,
   varianceViolated,
+  explainPrefix = "ttest",
 }: BoxplotSVGProps) {
   const activeTarget = useExplainStore((s) => s.activeTarget);
 
@@ -32,6 +34,9 @@ export function BoxplotSVG({
   }
 
   const descByName = new Map(descriptives.map((d) => [d.name, d]));
+  const spreadId = `${explainPrefix}.plot.boxplot`;
+  const medianId = `${explainPrefix}.plot.boxplot.median`;
+  const groupingPhrase = groupingVar ? ` by ${groupingVar}` : "";
 
   const allValues: number[] = [];
   for (const grp of groups) {
@@ -67,6 +72,7 @@ export function BoxplotSVG({
   return (
     <section
       data-explain-section="Group Boxplot"
+      data-explain-variable={explainPrefix === "descriptives" ? dependentVar : undefined}
       style={{
         borderColor: "var(--divider-workspace)",
       }}
@@ -79,11 +85,16 @@ export function BoxplotSVG({
             Distribution of{" "}
             <span style={{ color: "var(--ink-primary)" }} className="font-medium">
               {dependentVar}
-            </span>{" "}
-            by{" "}
-            <span style={{ color: "var(--ink-primary)" }} className="font-medium">
-              {groupingVar}
-            </span>{" "}
+            </span>
+            {groupingVar ? (
+              <>
+                {" "}
+                by{" "}
+                <span style={{ color: "var(--ink-primary)" }} className="font-medium">
+                  {groupingVar}
+                </span>
+              </>
+            ) : null}{" "}
             (Ctrl / ⌘ + Click a box or median line to explain)
           </p>
         </div>
@@ -104,7 +115,7 @@ export function BoxplotSVG({
 
       <svg
         role="img"
-        aria-label={`Group boxplot of ${dependentVar} by ${groupingVar}`}
+        aria-label={`Group boxplot of ${dependentVar}${groupingPhrase}`}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="h-auto w-full max-w-[680px] select-none"
       >
@@ -203,14 +214,14 @@ export function BoxplotSVG({
 
           const desc = descByName.get(grp.name);
           const sd = desc ? desc.sd : 0;
-          const spreadLabel = `Boxplot Spread (${grp.name}, SD ${sd.toFixed(2)})`;
-          const medianLabel = `Boxplot Median (${grp.name})`;
+          const scope = explainPrefix === "descriptives" ? ` of ${dependentVar}` : "";
+          const spreadLabel = `Boxplot Spread${scope} (${grp.name}, SD ${sd.toFixed(2)})`;
+          const medianLabel = `Boxplot Median${scope} (${grp.name})`;
 
           const spreadActive =
-            activeTarget?.id === "ttest.plot.boxplot" && activeTarget?.label === spreadLabel;
+            activeTarget?.id === spreadId && activeTarget?.label === spreadLabel;
           const medianActive =
-            activeTarget?.id === "ttest.plot.boxplot.median" &&
-            activeTarget?.label === medianLabel;
+            activeTarget?.id === medianId && activeTarget?.label === medianLabel;
 
           const boxFill = varianceViolated ? "var(--plot-box-warn-fill)" : "var(--plot-box-fill)";
           const boxStroke = varianceViolated
@@ -221,7 +232,7 @@ export function BoxplotSVG({
             <g key={grp.name}>
               {/* Outer group spread target (box + whiskers + mean + outliers) */}
               <g
-                data-explain-id="ttest.plot.boxplot"
+                data-explain-id={spreadId}
                 data-explain-kind="plot_region"
                 data-explain-label={spreadLabel}
                 data-explain-value={String(sd)}
@@ -299,7 +310,7 @@ export function BoxplotSVG({
 
                 {/* Inner clickable Median Line target (14px tall transparent hit area) */}
                 <g
-                  data-explain-id="ttest.plot.boxplot.median"
+                  data-explain-id={medianId}
                   data-explain-kind="plot_region"
                   data-explain-label={medianLabel}
                   data-explain-value={String(grp.median)}

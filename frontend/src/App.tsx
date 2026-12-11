@@ -1,5 +1,8 @@
 import { type MouseEvent, useEffect, useState } from "react";
+import { AnalysisRibbon } from "./components/AnalysisRibbon";
 import { DatasetPanel } from "./components/DatasetPanel";
+import { DescriptivesOptionsPanel } from "./components/DescriptivesOptionsPanel";
+import { DescriptivesPane } from "./components/DescriptivesPane";
 import { DeveloperSettingsModal } from "./components/DeveloperSettingsModal";
 import { ExplainBubble } from "./components/ExplainBubble";
 import { LandingPage } from "./components/LandingPage";
@@ -23,6 +26,7 @@ export function App({ initialEntered = false }: AppProps) {
   const initialize = useWorkspaceStore((s) => s.initialize);
   const openSettings = useWorkspaceStore((s) => s.openSettings);
   const openDevSettings = useWorkspaceStore((s) => s.openDevSettings);
+  const activeAnalysis = useWorkspaceStore((s) => s.activeAnalysis);
   const applyUiPrefs = useUiPrefsStore((s) => s.applyToDocument);
   const [hasEnteredApp, setHasEnteredApp] = useState(initialEntered);
   const [modifierHeld, setModifierHeld] = useState(false);
@@ -102,12 +106,15 @@ export function App({ initialEntered = false }: AppProps) {
         activeDatasetId: wsState.activeDatasetId,
         result: wsState.result,
         options: wsState.options,
+        activeAnalysis: wsState.activeAnalysis,
+        descriptivesResult: wsState.descriptivesResult,
       },
       {
         audioEnabled: false,
         comprehensionTier: "initial",
         refinementDirection: "none",
         revisionStep: 0,
+        focusVariable: resolved.variable,
       },
     );
     useExplainStore.getState().openAndExplain(payload, resolved.anchor);
@@ -139,6 +146,8 @@ export function App({ initialEntered = false }: AppProps) {
           setHasEnteredApp(false);
         }}
       />
+
+      <AnalysisRibbon />
 
       {/* Explicit Jamovi Two-Zone Split with Independent Left/Right Scroll */}
       <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[410px_minmax(0,1fr)] lg:overflow-hidden">
@@ -174,7 +183,11 @@ export function App({ initialEntered = false }: AppProps) {
           </div>
 
           <DatasetPanel />
-          <TTestOptionsPanel />
+          {activeAnalysis === "descriptives" ? (
+            <DescriptivesOptionsPanel />
+          ) : (
+            <TTestOptionsPanel />
+          )}
         </aside>
 
         <section
@@ -187,7 +200,7 @@ export function App({ initialEntered = false }: AppProps) {
           className="document-scroll min-w-0 px-6 py-6 sm:px-10 sm:py-8 lg:h-full lg:overflow-y-auto lg:overscroll-contain"
         >
           <div className="mx-auto max-w-[920px]">
-            <ResultsPane />
+            {activeAnalysis === "descriptives" ? <DescriptivesPane /> : <ResultsPane />}
           </div>
         </section>
       </main>

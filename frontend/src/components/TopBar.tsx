@@ -8,11 +8,19 @@ interface TopBarProps {
 export function TopBar({ onGoHome }: TopBarProps) {
   const datasets = useWorkspaceStore((s) => s.datasets);
   const activeDatasetId = useWorkspaceStore((s) => s.activeDatasetId);
+  const activeAnalysis = useWorkspaceStore((s) => s.activeAnalysis);
   const result = useWorkspaceStore((s) => s.result);
   const isAnalyzing = useWorkspaceStore((s) => s.isAnalyzing);
+  const descriptivesResult = useWorkspaceStore((s) => s.descriptivesResult);
+  const isDescribing = useWorkspaceStore((s) => s.isDescribing);
   const openSettings = useWorkspaceStore((s) => s.openSettings);
 
   const activeDataset = datasets.find((d) => d.id === activeDatasetId) ?? null;
+  const activeBusy = activeAnalysis === "descriptives" ? isDescribing : isAnalyzing;
+  const activeComputeMs =
+    activeAnalysis === "descriptives"
+      ? (descriptivesResult?.compute_ms ?? null)
+      : (result?.compute_ms ?? null);
 
   return (
     <header
@@ -60,7 +68,9 @@ export function TopBar({ onGoHome }: TopBarProps) {
                 </span>
               </div>
               <p style={{ color: "var(--ink-muted)" }} className="text-[11px] leading-none">
-                Independent Samples t-Test Workspace
+                {activeAnalysis === "descriptives"
+                  ? "Exploration · Descriptives"
+                  : "Independent Samples t-Test Workspace"}
               </p>
             </div>
           </div>
@@ -119,14 +129,14 @@ export function TopBar({ onGoHome }: TopBarProps) {
             title="Backend statistical compute time"
           >
             <Activity
-              style={{ color: isAnalyzing ? "var(--accent)" : "var(--ink-muted)" }}
-              className={`h-3.5 w-3.5 ${isAnalyzing ? "animate-pulse" : ""}`}
+              style={{ color: activeBusy ? "var(--accent)" : "var(--ink-muted)" }}
+              className={`h-3.5 w-3.5 ${activeBusy ? "animate-pulse" : ""}`}
             />
             <span style={{ color: "var(--ink-primary)" }} className="tabular-nums font-medium">
-              {isAnalyzing
+              {activeBusy
                 ? "Computing..."
-                : result
-                  ? `${result.compute_ms.toFixed(1)} ms`
+                : activeComputeMs !== null
+                  ? `${activeComputeMs.toFixed(1)} ms`
                   : "Idle"}
             </span>
           </div>

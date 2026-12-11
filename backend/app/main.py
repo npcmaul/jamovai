@@ -12,6 +12,7 @@ from app.explain.cache import StaticConceptCache
 from app.explain.service import handle_explain_websocket
 from app.llm.client import LLMClient, OpenAICompatibleLLMClient
 from app.schemas.dataset import DatasetListResponse, DatasetPreviewResponse
+from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.settings import (
     DevSettingsResponse,
     DevStatusResponse,
@@ -115,6 +116,18 @@ def create_app(
             )
         try:
             return engine.run_independent_ttest(record, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/analyze/descriptives", response_model=DescriptivesResponse)
+    def analyze_descriptives(payload: DescriptivesRequest) -> DescriptivesResponse:
+        record = registry.get(payload.dataset_id)
+        if record is None:
+            raise HTTPException(
+                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
+            )
+        try:
+            return engine.run_descriptives(record, payload)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

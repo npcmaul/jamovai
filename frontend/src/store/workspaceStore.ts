@@ -4,13 +4,17 @@ import {
   fetchDatasets,
   fetchDevSettings,
   fetchDevStatus,
+  runDescriptives,
   runIndependentTTest,
   updateDevSettings,
   uploadDatasetCsv,
 } from "../api/client";
 import type {
+  AnalysisId,
   ColumnInfo,
   DatasetSummary,
+  DescriptivesOptions,
+  DescriptivesResponse,
   DevSettingsResponse,
   DevStatusResponse,
   IndependentTTestOptions,
@@ -27,6 +31,28 @@ export const DEFAULT_TTEST_OPTIONS: IndependentTTestOptions = {
   cohens_d: true,
   boxplot: true,
 };
+
+export const DEFAULT_DESCRIPTIVES_OPTIONS: DescriptivesOptions = {
+  mean: true,
+  median: true,
+  sd: true,
+  se: true,
+  minimum: true,
+  maximum: true,
+  quartiles: false,
+  iqr: false,
+  shapiro_wilk: true,
+  boxplot: true,
+};
+
+const DEFAULT_DESCRIPTIVES_VARIABLE_LIMIT = 6;
+
+function pickDefaultDescriptivesVariables(columns: ColumnInfo[]): string[] {
+  return columns
+    .filter((col) => col.kind === "numeric")
+    .slice(0, DEFAULT_DESCRIPTIVES_VARIABLE_LIMIT)
+    .map((col) => col.name);
+}
 
 function pickDefaultVariables(columns: ColumnInfo[]): {
   dependentVar: string;
@@ -59,6 +85,21 @@ let activeAnalyzeController: AbortController | null = null;
 let analyzeRequestSeq = 0;
 let activeDatasetController: AbortController | null = null;
 let datasetRequestSeq = 0;
+let activeDescriptivesController: AbortController | null = null;
+let descriptivesRequestSeq = 0;
+
+function cancelInFlightAnalyses(): void {
+  if (activeAnalyzeController) {
+    activeAnalyzeController.abort();
+    activeAnalyzeController = null;
+  }
+  if (activeDescriptivesController) {
+    activeDescriptivesController.abort();
+    activeDescriptivesController = null;
+  }
+  analyzeRequestSeq += 1;
+  descriptivesRequestSeq += 1;
+}
 
 export interface WorkspaceState {
   datasets: DatasetSummary[];
@@ -75,6 +116,14 @@ export interface WorkspaceState {
   result: IndependentTTestResponse | null;
   isAnalyzing: boolean;
   analyzeError: string | null;
+
+  activeAnalysis: AnalysisId;
+  descriptivesVariables: string[];
+  descriptivesSplitBy: string;
+  descriptivesOptions: DescriptivesOptions;
+  descriptivesResult: DescriptivesResponse | null;
+  isDescribing: boolean;
+  descriptivesError: string | null;
 
   isSettingsOpen: boolean;
 
@@ -93,6 +142,12 @@ export interface WorkspaceState {
   setGroupingVar: (column: string) => void;
   toggleOption: (key: keyof IndependentTTestOptions) => void;
   runAnalysis: () => Promise<void>;
+  setActiveAnalysis: (analysis: AnalysisId) => void;
+  toggleDescriptivesVariable: (column: string) => void;
+  setDescriptivesSplitBy: (column: string) => void;
+  toggleDescriptivesOption: (key: keyof DescriptivesOptions) => void;
+  runDescriptivesAnalysis: () => Promise<void>;
+  runActiveAnalysis: () => Promise<void>;
   openSettings: () => void;
   closeSettings: () => void;
   loadDevStatus: () => Promise<DevStatusResponse | null>;
@@ -115,6 +170,13 @@ const initialDataState = {
   result: null as IndependentTTestResponse | null,
   isAnalyzing: false,
   analyzeError: null as string | null,
+  activeAnalysis: "independent_ttest" as AnalysisId,
+  descriptivesVariables: [] as string[],
+  descriptivesSplitBy: "",
+  descriptivesOptions: { ...DEFAULT_DESCRIPTIVES_OPTIONS },
+  descriptivesResult: null as DescriptivesResponse | null,
+  isDescribing: false,
+  descriptivesError: null as string | null,
   isSettingsOpen: false,
   devStatus: null as DevStatusResponse | null,
   devSettings: null as DevSettingsResponse | null,
@@ -154,12 +216,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeDatasetController.abort();
       activeDatasetController = null;
     }
-    if (activeAnalyzeController) {
-      activeAnalyzeController.abort();
-      activeAnalyzeController = null;
-    }
     datasetRequestSeq += 1;
-    analyzeRequestSeq += 1;
+    cancelInFlightAnalyses();
     set({
       activeDatasetId: null,
       previewRows: [],
@@ -170,6 +228,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       isLoadingDataset: false,
       isAnalyzing: false,
       analyzeError: null,
+      descriptivesVariables: [],
+      descriptivesSplitBy: "",
+      descriptivesResult: null,
+      isDescribing: false,
+      descriptivesError: null,
       uploadError: null,
     });
   },
@@ -185,8 +248,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const controller = new AbortController();
     activeDatasetController = controller;
     const seq = ++datasetRequestSeq;
+    cancelInFlightAnalyses();
 
-    set({ isLoadingDataset: true, uploadError: null, analyzeError: null });
+    set({
+      isLoadingDataset: true,
+      uploadError: null,
+      result: null,
+      isAnalyzing: false,
+      analyzeError: null,
+      descriptivesResult: null,
+      isDescribing: false,
+      descriptivesError: null,
+    });
     try {
       const preview = await fetchDatasetPreview(datasetId, 15, controller.signal);
       if (seq !== datasetRequestSeq) {
@@ -199,22 +272,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         previewRows: preview.rows,
         dependentVar,
         groupingVar,
+        descriptivesVariables: pickDefaultDescriptivesVariables(preview.dataset.columns),
+        descriptivesSplitBy: "",
+        descriptivesResult: null,
+        descriptivesError: null,
         isLoadingDataset: false,
       });
-      await get().runAnalysis();
+      await get().runActiveAnalysis();
     } catch (error) {
       if (isAbortError(error) || seq !== datasetRequestSeq) {
         return;
       }
       const message = error instanceof Error ? error.message : "Failed to load dataset preview.";
-      set({ isLoadingDataset: false, analyzeError: message, result: null });
+      set({
+        isLoadingDataset: false,
+        analyzeError: message,
+        result: null,
+        descriptivesError: message,
+        descriptivesResult: null,
+      });
     }
   },
 
   uploadCsv: async (file: File) => {
-    set({ isLoadingDataset: true, uploadError: null, analyzeError: null });
+    set({ isLoadingDataset: true, uploadError: null, analyzeError: null, descriptivesError: null });
     try {
       const preview = await uploadDatasetCsv(file);
+      if (activeDatasetController) {
+        activeDatasetController.abort();
+        activeDatasetController = null;
+      }
+      datasetRequestSeq += 1;
+      cancelInFlightAnalyses();
       const { dependentVar, groupingVar } = pickDefaultVariables(preview.dataset.columns);
       set((state) => ({
         datasets: [...state.datasets, preview.dataset],
@@ -223,9 +312,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         previewRows: preview.rows,
         dependentVar,
         groupingVar,
+        result: null,
+        isAnalyzing: false,
+        analyzeError: null,
+        descriptivesVariables: pickDefaultDescriptivesVariables(preview.dataset.columns),
+        descriptivesSplitBy: "",
+        descriptivesResult: null,
+        isDescribing: false,
+        descriptivesError: null,
         isLoadingDataset: false,
       }));
-      await get().runAnalysis();
+      await get().runActiveAnalysis();
     } catch (error) {
       const message = error instanceof Error ? error.message : "CSV upload failed.";
       set({ isLoadingDataset: false, uploadError: message });
@@ -298,6 +395,108 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  setActiveAnalysis: (analysis: AnalysisId) => {
+    if (get().activeAnalysis === analysis) {
+      return;
+    }
+    set({ activeAnalysis: analysis });
+    const state = get();
+    if (!state.activeDatasetId) {
+      return;
+    }
+    if (analysis === "descriptives" && state.descriptivesResult === null && !state.isDescribing) {
+      void state.runDescriptivesAnalysis();
+    }
+    if (analysis === "independent_ttest" && state.result === null && !state.isAnalyzing) {
+      void state.runAnalysis();
+    }
+  },
+
+  toggleDescriptivesVariable: (column: string) => {
+    set((state) => ({
+      descriptivesVariables: state.descriptivesVariables.includes(column)
+        ? state.descriptivesVariables.filter((name) => name !== column)
+        : [...state.descriptivesVariables, column],
+    }));
+    void get().runDescriptivesAnalysis();
+  },
+
+  setDescriptivesSplitBy: (column: string) => {
+    set((state) => ({
+      descriptivesSplitBy: column,
+      descriptivesVariables: state.descriptivesVariables.filter((name) => name !== column),
+    }));
+    void get().runDescriptivesAnalysis();
+  },
+
+  toggleDescriptivesOption: (key: keyof DescriptivesOptions) => {
+    set((state) => ({
+      descriptivesOptions: {
+        ...state.descriptivesOptions,
+        [key]: !state.descriptivesOptions[key],
+      },
+    }));
+    void get().runDescriptivesAnalysis();
+  },
+
+  runDescriptivesAnalysis: async () => {
+    const { activeDatasetId, descriptivesVariables, descriptivesSplitBy, descriptivesOptions } =
+      get();
+    if (!activeDatasetId || descriptivesVariables.length === 0) {
+      if (activeDescriptivesController) {
+        activeDescriptivesController.abort();
+        activeDescriptivesController = null;
+      }
+      descriptivesRequestSeq += 1;
+      set({
+        descriptivesResult: null,
+        isDescribing: false,
+        descriptivesError: activeDatasetId ? "Select at least one numeric variable." : null,
+      });
+      return;
+    }
+
+    if (activeDescriptivesController) {
+      activeDescriptivesController.abort();
+    }
+    const controller = new AbortController();
+    activeDescriptivesController = controller;
+    const seq = ++descriptivesRequestSeq;
+
+    set({ isDescribing: true, descriptivesError: null });
+
+    try {
+      const response = await runDescriptives(
+        {
+          dataset_id: activeDatasetId,
+          variables: descriptivesVariables,
+          split_by: descriptivesSplitBy || null,
+          options: descriptivesOptions,
+        },
+        controller.signal,
+      );
+      if (seq !== descriptivesRequestSeq) {
+        return;
+      }
+      set({ descriptivesResult: response, isDescribing: false, descriptivesError: null });
+    } catch (error) {
+      if (isAbortError(error) || seq !== descriptivesRequestSeq) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : "Descriptives failed.";
+      set({ descriptivesResult: null, isDescribing: false, descriptivesError: message });
+    }
+  },
+
+  runActiveAnalysis: async () => {
+    if (get().activeAnalysis === "descriptives") {
+      set({ result: null });
+      await get().runDescriptivesAnalysis();
+      return;
+    }
+    await get().runAnalysis();
+  },
+
   openSettings: () => set({ isSettingsOpen: true }),
 
   closeSettings: () => set({ isSettingsOpen: false }),
@@ -353,16 +552,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   resetForTests: () => {
-    if (activeAnalyzeController) {
-      activeAnalyzeController.abort();
-      activeAnalyzeController = null;
-    }
     if (activeDatasetController) {
       activeDatasetController.abort();
       activeDatasetController = null;
     }
-    analyzeRequestSeq = 0;
     datasetRequestSeq = 0;
-    set({ ...initialDataState, options: { ...DEFAULT_TTEST_OPTIONS } });
+    cancelInFlightAnalyses();
+    analyzeRequestSeq = 0;
+    descriptivesRequestSeq = 0;
+    set({
+      ...initialDataState,
+      options: { ...DEFAULT_TTEST_OPTIONS },
+      descriptivesOptions: { ...DEFAULT_DESCRIPTIVES_OPTIONS },
+    });
   },
 }));

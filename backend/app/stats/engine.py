@@ -1,4 +1,4 @@
-"""Pluggable StatsEngine protocol and SciPy-backed Independent t-test engine."""
+"""Pluggable StatsEngine protocol and SciPy-backed analysis engine."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from typing import Protocol
 import numpy as np
 from scipy import stats as scipy_stats
 
+from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.stats import (
     AnalysisMetadata,
     AssumptionsResult,
     BoxplotGroupData,
     DiagnosticsResult,
-    GroupDescriptives,
     IndependentTTestRequest,
     IndependentTTestResponse,
     LeveneResult,
@@ -23,6 +23,13 @@ from app.schemas.stats import (
     TTestRow,
 )
 from app.stats.datasets import DatasetRecord
+from app.stats.descriptives import compute_descriptives
+from app.stats.primitives import (
+    canonical_group_key,
+    compute_boxplot_group,
+    compute_group_descriptives,
+    to_finite_float,
+)
 from app.stats.syntax import generate_independent_ttest_syntax
 
 
@@ -35,77 +42,22 @@ class StatsEngine(Protocol):
         request: IndependentTTestRequest,
     ) -> IndependentTTestResponse: ...
 
-
-def _to_finite_float(value: str | float | int | None) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        fval = float(value)
-        return fval if math.isfinite(fval) else None
-    try:
-        fval = float(str(value).strip())
-    except ValueError:
-        return None
-    return fval if math.isfinite(fval) else None
-
-
-def _compute_group_descriptives(name: str, values: np.ndarray) -> GroupDescriptives:
-    n = int(values.size)
-    mean = float(np.mean(values))
-    sd = float(np.std(values, ddof=1))
-    se = float(sd / math.sqrt(n))
-    q1, median, q3 = (float(x) for x in np.percentile(values, [25.0, 50.0, 75.0]))
-    vmin = float(np.min(values))
-    vmax = float(np.max(values))
-    iqr = float(q3 - q1)
-
-    low_fence = q1 - 1.5 * iqr
-    high_fence = q3 + 1.5 * iqr
-    in_bounds = values[(values >= low_fence) & (values <= high_fence)]
-    whisker_low = float(np.min(in_bounds)) if in_bounds.size > 0 else vmin
-    whisker_high = float(np.max(in_bounds)) if in_bounds.size > 0 else vmax
-    outlier_count = int(np.sum((values < low_fence) | (values > high_fence)))
-
-    return GroupDescriptives(
-        name=name,
-        n=n,
-        mean=mean,
-        sd=sd,
-        se=se,
-        median=median,
-        q1=q1,
-        q3=q3,
-        min=vmin,
-        max=vmax,
-        iqr=iqr,
-        whisker_low=whisker_low,
-        whisker_high=whisker_high,
-        outlier_count=outlier_count,
-    )
-
-
-def _compute_boxplot_group(
-    desc: GroupDescriptives,
-    values: np.ndarray,
-) -> BoxplotGroupData:
-    low_fence = desc.q1 - 1.5 * desc.iqr
-    high_fence = desc.q3 + 1.5 * desc.iqr
-    outliers = sorted(float(x) for x in values[(values < low_fence) | (values > high_fence)])
-    return BoxplotGroupData(
-        name=desc.name,
-        n=desc.n,
-        q1=desc.q1,
-        median=desc.median,
-        q3=desc.q3,
-        mean=desc.mean,
-        whisker_low=desc.whisker_low,
-        whisker_high=desc.whisker_high,
-        outliers=outliers,
-    )
+    def run_descriptives(
+        self,
+        dataset: DatasetRecord,
+        request: DescriptivesRequest,
+    ) -> DescriptivesResponse: ...
 
 
 class SciPyStatsEngine:
     """Fast local SciPy/NumPy implementation of StatsEngine."""
+
+    def run_descriptives(
+        self,
+        dataset: DatasetRecord,
+        request: DescriptivesRequest,
+    ) -> DescriptivesResponse:
+        return compute_descriptives(dataset, request)
 
     def run_independent_ttest(
         self,
@@ -127,12 +79,9 @@ class SciPyStatsEngine:
         n_used = 0
 
         for row in dataset.rows:
-            raw_group = row.get(request.grouping_var)
-            dep_val = _to_finite_float(row.get(request.dependent_var))
-            if raw_group is None or dep_val is None:
-                continue
-            group_label = str(raw_group).strip()
-            if not group_label:
+            group_label = canonical_group_key(row.get(request.grouping_var))
+            dep_val = to_finite_float(row.get(request.dependent_var))
+            if not group_label or dep_val is None:
                 continue
             grouped.setdefault(group_label, []).append(dep_val)
             n_used += 1
@@ -306,21 +255,26 @@ class SciPyStatsEngine:
             )
 
         descriptives = [
-            _compute_group_descriptives(ordered_names[0], g1),
-            _compute_group_descriptives(ordered_names[1], g2),
+            compute_group_descriptives(ordered_names[0], g1),
+            compute_group_descriptives(ordered_names[1], g2),
         ]
 
         boxplot_groups: list[BoxplotGroupData] | None = None
         if request.options.boxplot:
             boxplot_groups = [
-                _compute_boxplot_group(descriptives[0], g1),
-                _compute_boxplot_group(descriptives[1], g2),
+                compute_boxplot_group(descriptives[0], g1),
+                compute_boxplot_group(descriptives[1], g2),
             ]
 
+        grouping_col = next(
+            (col for col in dataset.summary.columns if col.name == request.grouping_var),
+            None,
+        )
         python_syntax = generate_independent_ttest_syntax(
             dataset_name=dataset.summary.name,
             dependent_var=request.dependent_var,
             grouping_var=request.grouping_var,
+            grouping_is_numeric=grouping_col is not None and grouping_col.kind == "numeric",
             group_order=ordered_names,
             options=request.options,
         )

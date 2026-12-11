@@ -24,6 +24,14 @@ FORBIDDEN_SIMPLE_JARGON_RULE = (
     "only when helpful. Write a genuinely simpler explanation than previous_explanation."
 )
 
+DESCRIPTIVES_RULE = (
+    "DESCRIPTIVES CONTEXT: The clicked element belongs to an Exploration -> Descriptives "
+    "summary table (single variable, optionally split by a grouping variable), NOT a "
+    "hypothesis test. Never mention t-tests, Student's, Welch's, Levene, or Cohen's d. "
+    "Explain what the clicked statistic means and read it using analysis.groups (one entry "
+    "per group, with n, mean, sd, median) and target.value when present."
+)
+
 
 def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     """Build compact (system_prompt, user_prompt) using ONLY structured summary stats."""
@@ -31,6 +39,8 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         payload.comprehension_tier == "confused"
         and payload.refinement_direction == "simpler"
     ) or (payload.refinement_direction == "simpler" and payload.revision_step >= 2)
+
+    is_descriptives = payload.analysis is not None and payload.analysis.test_id == "descriptives"
 
     is_simplifying = (
         is_eli5
@@ -53,7 +63,9 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         ]
     )
 
-    if is_eli5:
+    if is_descriptives:
+        directives.append(DESCRIPTIVES_RULE)
+    elif is_eli5:
         directives.append(
             "Kid-friendly safety rule: if one team's scores bounce around wildly compared to the "
             "other team, simply say to trust the fairer second row instead."
@@ -113,7 +125,14 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             "Keep the entire reply under 45 words and use a fresh everyday analogy."
         )
 
-    if payload.refinement_direction == "technical":
+    if payload.refinement_direction == "technical" and is_descriptives:
+        directives.append(
+            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
+            "Step up in technical precision beyond previous_explanation. Include the exact "
+            "definition or formula of the clicked statistic, its sensitivity to outliers and "
+            "skew, and how sample size affects it, using the JSON."
+        )
+    elif payload.refinement_direction == "technical":
         directives.append(
             f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
             "Step up in technical precision beyond previous_explanation. Include exact test "
@@ -155,7 +174,31 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
                 "the user to Welch's t-test values from results_summary."
             )
 
-    if payload.diagnostics is not None and payload.diagnostics.normality_violated is True:
+    if (
+        payload.diagnostics is not None
+        and payload.diagnostics.normality_violated is True
+        and is_descriptives
+    ):
+        if is_eli5:
+            directives.append(
+                "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly on one side instead of "
+                "making a smooth hill, so remind the child that the middle score is a safer "
+                "typical pick."
+            )
+        elif is_simplifying:
+            directives.append(
+                "ACTIVE SHAPE NOTE: The scores do not form an even bell shape, so the middle "
+                "score is a steadier typical value than the average."
+            )
+        else:
+            directives.append(
+                "ACTIVE NORMALITY NOTE: at least one Shapiro-Wilk result is below .05 "
+                f"(shapiro_p_min={payload.diagnostics.shapiro_p_min}). When the clicked element is "
+                "a Shapiro-Wilk, mean, or spread statistic, mention in plain words that the "
+                "scores depart from a bell shape and the median and IQR may describe the group "
+                "better."
+            )
+    elif payload.diagnostics is not None and payload.diagnostics.normality_violated is True:
         if is_eli5:
             directives.append(
                 "ACTIVE SHAPE ALERT (ELI5): The scores pile up lopsidedly on one side instead of "

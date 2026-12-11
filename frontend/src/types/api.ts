@@ -149,6 +149,71 @@ export interface IndependentTTestResponse {
   compute_ms: number;
 }
 
+export type AnalysisId = "descriptives" | "independent_ttest";
+
+export interface DescriptivesOptions {
+  mean: boolean;
+  median: boolean;
+  sd: boolean;
+  se: boolean;
+  minimum: boolean;
+  maximum: boolean;
+  quartiles: boolean;
+  iqr: boolean;
+  shapiro_wilk: boolean;
+  boxplot: boolean;
+}
+
+export interface DescriptivesRequest {
+  dataset_id: string;
+  variables: string[];
+  split_by?: string | null;
+  options: DescriptivesOptions;
+}
+
+export interface DescriptivesRow {
+  variable: string;
+  group: string | null;
+  n: number;
+  missing: number;
+  mean: number | null;
+  median: number | null;
+  sd: number | null;
+  se: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  q1: number | null;
+  q3: number | null;
+  iqr: number | null;
+  shapiro_w: number | null;
+  shapiro_p: number | null;
+  shapiro_violated: boolean | null;
+}
+
+export interface DescriptivesBoxplot {
+  variable: string;
+  groups: BoxplotGroupData[];
+}
+
+export interface DescriptivesAnalysisMetadata {
+  dataset_id: string;
+  dataset_name: string;
+  variables: string[];
+  split_by: string | null;
+  group_order: string[];
+  n_total: number;
+  n_ungrouped: number;
+  options: DescriptivesOptions;
+}
+
+export interface DescriptivesResponse {
+  analysis: DescriptivesAnalysisMetadata;
+  rows: DescriptivesRow[];
+  boxplots: DescriptivesBoxplot[] | null;
+  python_syntax: string;
+  compute_ms: number;
+}
+
 export type TTSProviderName = "kokoro" | "piper" | "cloud_ws";
 export type LLMModeName = "local" | "remote" | "fallback";
 

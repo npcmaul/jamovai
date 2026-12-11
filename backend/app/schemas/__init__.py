@@ -6,6 +6,14 @@ from app.schemas.dataset import (
     DatasetPreviewResponse,
     DatasetSummary,
 )
+from app.schemas.descriptives import (
+    DescriptivesAnalysisMetadata,
+    DescriptivesBoxplot,
+    DescriptivesOptions,
+    DescriptivesRequest,
+    DescriptivesResponse,
+    DescriptivesRow,
+)
 from app.schemas.explain import (
     ExplainAnalysisSummary,
     ExplainContextPayload,
@@ -50,6 +58,12 @@ __all__ = [
     "DatasetListResponse",
     "DatasetPreviewResponse",
     "DatasetSummary",
+    "DescriptivesAnalysisMetadata",
+    "DescriptivesBoxplot",
+    "DescriptivesOptions",
+    "DescriptivesRequest",
+    "DescriptivesResponse",
+    "DescriptivesRow",
     "DevSettingsResponse",
     "DevStatusResponse",
     "DiagnosticsResult",

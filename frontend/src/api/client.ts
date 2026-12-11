@@ -1,6 +1,8 @@
 import type {
   DatasetListResponse,
   DatasetPreviewResponse,
+  DescriptivesRequest,
+  DescriptivesResponse,
   DevSettingsResponse,
   DevStatusResponse,
   IndependentTTestRequest,
@@ -26,6 +28,17 @@ async function parseResponse<T>(response: Response): Promise<T> {
       const payload = (await response.json()) as { detail?: unknown };
       if (typeof payload.detail === "string" && payload.detail.trim().length > 0) {
         detail = payload.detail;
+      } else if (Array.isArray(payload.detail)) {
+        const messages = payload.detail
+          .map((item) =>
+            item && typeof item === "object" && "msg" in item && typeof item.msg === "string"
+              ? item.msg
+              : null,
+          )
+          .filter((msg): msg is string => msg !== null && msg.trim().length > 0);
+        if (messages.length > 0) {
+          detail = messages.join("; ");
+        }
       }
     } catch {
       // Keep default status text if response body is not JSON
@@ -74,6 +87,19 @@ export async function runIndependentTTest(
     signal,
   });
   return parseResponse<IndependentTTestResponse>(response);
+}
+
+export async function runDescriptives(
+  request: DescriptivesRequest,
+  signal?: AbortSignal,
+): Promise<DescriptivesResponse> {
+  const response = await fetch("/api/analyze/descriptives", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+    signal,
+  });
+  return parseResponse<DescriptivesResponse>(response);
 }
 
 export async function fetchSettings(signal?: AbortSignal): Promise<SettingsResponse> {
