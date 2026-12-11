@@ -1,7 +1,7 @@
 # Feature Map (`docs/FEATURE_MAP.md`)
 
 Maintain this map from the real user's perspective as materialized technical memory inside the repository.
-Strategic pre-code decisions live in `~/Projects/second-brain/20-projects/jamovai-requirements.md` and `handoff/BRIEF.md`; verified technical contracts and gotchas live here.
+Strategic pre-code decisions live in `~/Projects/second-brain/20-projects/jamovai-requirements.md` and `handoff/BRIEF.md`; verified technical contracts, code locations, and gotchas live here.
 Update this file in the same atomic commit whenever a route, shortcut, selector, schema, or operational invariant changes.
 
 ## 1. DX Foundations & Deterministic Bootstrap
@@ -34,15 +34,35 @@ Update this file in the same atomic commit whenever a route, shortcut, selector,
 | **Streaming Audio (Local/Cloud TTS)** | Per-bubble voice icon (`webAudioPlayer.ts`, `backend/app/tts/`) | `GET /api/tts/status`, `WS /ws/explain` `speak_text`, `TTSProviderRouter` | Streams 24 kHz PCM16 over WebSocket using lazy-loaded `kokoro-onnx` (default), `piper` (optional fallback), or `cloud_ws`, backed by SQLite Tier-1 concept/audio cache and instant WebAudio barge-in. |
 | **Display vs Developer Settings** | TopBar (`SettingsModal.tsx`, `DeveloperSettingsModal.tsx`) | `Ctrl+Shift+D`, `GET /api/dev/status`, `GET/PUT /api/dev/settings`, `GET/PUT /api/settings` | User Settings expose only theme, contrast, and font size; Developer Settings stay hidden and return HTTP `403` unless `JAMOVAI_DEV_SETTINGS_ENABLED=true`. |
 
-## 3. Milestone Map & Dependencies (Map Only - Slice Specs Just-in-Time)
+### 2.1 Non-Negotiable UX & Visual Design Contract
 
-| Milestone | Scope Summary | Dependencies | Status |
+- **Citrus Palette on Clinical B&W Surfaces (`frontend/src/index.css`):** Deep Indigo `#2B3378`, Cerulean `#0278C2`, pale Citrus tint `#F0FEA6` (strictly paired with dark ink `#111827`), and diffused halo `#FFED03` across Light, Dark, and High-Contrast themes.
+- **Zero-Border Explain Highlight:** Active `.explain-active-target` uses soft text/SVG glow with `border: none`, `outline: none`, and `box-shadow: none` (never solid rings or strokes).
+- **Jamovi Split-Pane Hierarchy:** Desktop shell locks viewport (`lg:h-screen lg:overflow-hidden`) with an Indigo-tinted independently scrollable left control sidebar (`data-scroll-pane="controls"`) opposite a pure-white continuous right output document (`data-scroll-pane="document"`, `0` `.rounded-2xl` outer table cards).
+- **Sticky Depth vs Silent Voice Reset:** `savedTargetLevels` and `preferredSimplifiedLevel` in `explainStore.ts` survive `closeBubble()`, whereas `bubbleVoiceEnabled` always resets to `false` on close or new target open.
+
+## 3. Codebase Subsystem Map (Fast Orientation for Fresh Agents)
+
+| Subsystem | Key Files | Responsibility |
+|---|---|---|
+| **Backend Entry & Security Gates** | `backend/app/main.py`, `backend/app/config.py`, `backend/app/schemas/*.py` | FastAPI HTTP + WS routes, `JAMOVAI_DEV_SETTINGS_ENABLED` HTTP `403` gate, `pydantic-settings` root `.env`, `0600` local settings store, strict `extra="forbid"` schemas. |
+| **Statistical Engine & Datasets** | `backend/app/stats/engine.py`, `datasets.py`, `syntax.py`, `backend/data/study_scores.csv` | `StatsEngine` protocol, `SciPyStatsEngine` (`_compute_group_descriptives`, `_compute_boxplot_group`, Levene, Shapiro-Wilk, Student/Welch t-test, Cohen's d), CSV registry (LRU max `10`), runnable Python syntax generator. |
+| **Explain & LLM Pipeline** | `backend/app/explain/service.py`, `fallback.py`, `prompts.py`, `cache.py`, `text_pipeline.py`, `backend/app/llm/client.py` | Concurrent WS producer-consumer streaming, 5-depth deterministic fallback + zero-jargon ELI5 (`<= 45` words), `ELI5 MODE` prompt builder, SQLite Tier-1 cache (`contextlib.closing`), decimal-safe sanitizer/chunker, OpenAI-compatible SSE + `ThinkTagStreamFilter`. |
+| **TTS Streaming Adapters** | `backend/app/tts/base.py`, `router.py`, `kokoro_provider.py`, `piper_provider.py`, `cloud_ws_provider.py`, `stub_provider.py` | Async `TTSProvider` protocol, lazy-loaded ONNX Kokoro default, cancellable-queue Piper fallback, Cloud WS adapter, deterministic test stub. |
+| **Frontend Stores & Transports** | `frontend/src/store/workspaceStore.ts`, `explainStore.ts`, `uiPrefsStore.ts`, `api/client.ts`, `api/explainSocket.ts`, `audio/webAudioPlayer.ts`, `explain/contextAssembler.ts` | Reactive dataset/analysis state, strict `request_id` WebSocket client (`MAX_RECONNECT_ATTEMPTS=5`), gapless 24 kHz WebAudio barge-in player, capture-phase `Element`-safe zero-raw-row context assembler. |
+| **Frontend Workspace UI** | `frontend/src/App.tsx`, `frontend/src/index.css`, `frontend/src/components/*.tsx` | `LandingPage`, `TopBar`, `DatasetPanel`, `TTestOptionsPanel`, `ResultsPane`, `BoxplotSVG`, `SyntaxDrawer`, `ExplainBubble`, `SettingsModal`, `DeveloperSettingsModal`. |
+
+## 4. Milestone Map & Dependencies (Momentum-First - Slice Specs Just-in-Time)
+
+| Milestone / Slice | Scope Summary | Dependencies | Status |
 |---|---|---|---|
-| **Milestone 1** | Vertical walking skeleton: Option C standalone React 19 + FastAPI, Independent Samples t-test (`scipy`), interactive SVG boxplot, runnable Python syntax, `Ctrl/Cmd+Click` floating bubble, sticky ELI5 (`0..4`), `TTSProvider` streaming, local LLM SSE + fallback. | None | **VERIFIED** (`83/83` pytest, `26/26` vitest, `vite build`, smoke port `8015`) |
-| **Milestone 2** | Draft scope pending Strategic Gate in `handoff/BRIEF.md`: editable full spreadsheet grid, variable editor (name/measure type/labels), and 1 additional statistical test (test selection decided by Maulana before coding). | Approved `handoff/BRIEF.md` (Wang Memo + kill criterion) | **PENDING GATE** |
-| **Milestone 3+** | Optional desktop packaging (Tauri 2.0), `.omv` import/export, or optional R `jmv` compute adapter behind `StatsEngine`. | Milestone 2 completion | **ASPIRING** |
+| **Milestone 1** | Walking skeleton: Option C standalone React 19 + FastAPI, Independent Samples t-test (`scipy`), interactive SVG boxplot, runnable Python syntax, `Ctrl/Cmd+Click` floating bubble, sticky ELI5 (`0..4`), `TTSProvider` streaming, local LLM SSE + fallback. | None | **VERIFIED** (`83/83` pytest, `26/26` vitest, `vite build`, smoke `8015`, CI green) |
+| **M2 - Slice 2.1** | **Exploration -> Descriptives:** easiest momentum win reusing `_compute_group_descriptives`, `_compute_boxplot_group`, and `scipy_stats.shapiro` in `engine.py`; adds Jamovi's first analysis tab, split-by group, APA table, boxplot, Python syntax, and ELI5 click targets. | Approved `handoff/BRIEF.md` | **READY (NEXT)** |
+| **M2 - Slice 2.2** | **Editable Spreadsheet Grid:** replaces 15-row read-only preview with full scrollable editable cell grid wired to backend dataset state, preserving `data-raw-data-cell="true"` privacy masking and `< 150 ms` reactive recomputation. | Slice 2.1 | **PLANNED** |
+| **M2 - Slice 2.3** | **Variable Editor:** variable rename, measure type (`nominal` / `ordinal` / `continuous`), and label/group metadata propagating reactively across Descriptives, Independent t-Test, and Python syntax. | Slice 2.2 | **PLANNED** |
+| **Milestone 3+** | Next Jamovi analyses by easiest integration order (`Paired / One-Sample t-Test` -> `Correlation Matrix` -> `One-Way ANOVA` -> `Chi-Square`) + architectural checkpoint evaluating an R `jmv` compute adapter behind `StatsEngine` vs pure Python modules; optional Tauri 2.0 / `.omv`. | Milestone 2 completion | **ASPIRING** |
 
-## 4. Critical Edge Cases, Privacy & Architectural Invariants
+## 5. Critical Edge Cases, Privacy & Architectural Invariants
 
 - **Structural Zero-Raw-Row Privacy:** Outbound LLM payloads use strict Pydantic v2 `ConfigDict(extra="forbid")` (`backend/app/schemas/explain.py`) with scalar-only `ExplainTarget.value`; frontend `ContextAssembler` intercepts `data-raw-data-cell="true"` and never reads `previewRows`, `outliers`, or `python_syntax`.
 - **Strict Ownership Cancellation (`B1`):** `frontend/src/api/explainSocket.ts` and `frontend/src/store/explainStore.ts` drop every frame where `event.request_id !== activeRequestId`, including when `activeRequestId === null` after Stop/close; reconnect attempts are capped at `MAX_RECONNECT_ATTEMPTS = 5`.
@@ -53,7 +73,7 @@ Update this file in the same atomic commit whenever a route, shortcut, selector,
 - **Why Standalone Over Jamovi Fork/Sidecar:** Upstream `jamovi/jamovi` is AGPLv3 (`client/`, `server/` on `aiohttp`, `electron/`) + GPL2+ (`engine/`, `jmv`), and its module sandbox plus Wayland isolation block reliable core DOM click interception across tables and controls.
 - **15 GiB RAM Discipline:** Lazy-load ONNX weights on first speech click via `asyncio.Lock` + `asyncio.to_thread` (startup RSS `~127 MiB`, ceiling `< 1.0 GiB`); execute backend and frontend heavy checks sequentially.
 
-## 5. Gotchas & Error Recovery
+## 6. Gotchas & Error Recovery
 
 - **Gotcha 1 (`SVGElement` vs `HTMLElement`):** `SVGElement` inherits from `Element`, not `HTMLElement`.
   Always check `event.target instanceof Element` and read `getAttribute("data-explain-*")` in capture-phase handlers or SVG boxplot clicks fail silently.

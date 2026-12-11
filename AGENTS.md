@@ -4,7 +4,7 @@
 
 1. **Strategic Layer (Pre-Execution, in `second-brain`):**
    - Capture scope, **Trust Ladder Rung**, **Door Type** (`Two-Way Door` vs `One-Way Door`), and **Programmatic Verifiability** in `handoff/BRIEF.md`.
-   - **Hard One-Way Door Rule:** Irreversible or low-verifiability changes (schema/data drops, auth/billing, production deploys) require explicit human approval and never auto-merge.
+   - **Hard One-Way Door Rule:** Irreversible or low-verifiability changes (schema/data drops, privacy contract shifts, license shifts, `git push`, production deploys) require explicit human approval and never auto-merge.
 2. **Execution Layer (In-Repo, Unmodified `backnotprop/pstack`):**
    - Execute with unmodified `pstack` (`/poteto-mode`, 60 skills, 24 principles, `/architect`, `/tdd`, `/correct`, `/statechart`, `/interrogate`, `/no-comments`).
    - Map Cursor idioms to `agy` via `~/Projects/github/npcmaul/agent-stack/pstack/docs/harness/antigravity.md`.
@@ -22,7 +22,16 @@
 
 ## 4. Host Guardrails
 
-- **15 GiB RAM Turn-Taking:** Only one bot runs heavy builds or test suites at a time; hand off sequentially via `@mention`.
+- **15 GiB RAM Turn-Taking:** Only one bot runs heavy builds or test suites at a time (never run backend pytest/uvicorn alongside frontend vitest/vite build); hand off sequentially via `@mention`.
 - **Circuit Breaker (`MAX_RETRIES=3`):** After 2 failures with the same premise, apply `principle-attack-the-premise`; after 3 failures on the same gate, stop and escalate raw error evidence.
 - **Anti-Cheating:** Never delete tests, inject skip/xfail markers, weaken assertions, or add lint/type suppressions (`@ts-ignore`, `eslint-disable`, `# type: ignore`, `# noqa`).
 - **Strict Sandbox:** Stay inside this project workspace; never read or print `.env` secrets or host credentials.
+
+## 5. JamovAI Product & Runtime Context (Mandatory Read Order)
+
+Read in exact order before starting any slice: `AGENTS.md` -> `handoff/BRIEF.md` -> `docs/FEATURE_MAP.md` -> `handoff/GARDENING_QUEUE.md` (strategic vision also lives in `~/Projects/second-brain/20-projects/jamovai-requirements.md`).
+
+- **Product North Star:** Standalone Jamovi-inspired local statistical web app (`React 19 + TypeScript + Vite + Tailwind v4 + Zustand + @floating-ui/react` + `Python 3.13 + FastAPI + SciPy`) built incrementally toward Jamovi UX parity from easiest-to-integrate first for momentum, with zero-prompt `Ctrl/Cmd+Click` spoken Click-to-Explain as the core wedge.
+- **Non-Negotiable UX Contract:** Preserve Citrus palette (`#2B3378`, `#0278C2`, `#F0FEA6` + `#111827`, `#FFED03` glow), zero border/outline/stroke on active explain highlights, shaded independent-scroll Indigo left sidebar vs pure-white continuous right Jamovi document (`0` `.rounded-2xl` outer table cards), `"Try"` landing gate deferring `initialize()`, sticky session-scoped ELI5 depth (`0..4`, `<= 45` words zero-jargon at depth `0`), non-persistent bubble voice icon (always resets `false` on close/reopen), and display-only User Settings vs hidden `Ctrl+Shift+D` Developer Settings (`HTTP 403` when disabled).
+- **Structural Privacy & Resource Invariants:** Never send raw dataset rows to any LLM (`data-raw-data-cell="true"` on frontend + Pydantic `ConfigDict(extra="forbid")` on backend); reject stale WebSocket frames where `event.request_id !== activeRequestId` even when `null`; close SQLite handles via `contextlib.closing(...)` (`pytest -W error::ResourceWarning`); keep ONNX TTS lazy-loaded (`< 1.0 GiB` peak RSS) behind `StatsEngine` / `LLMClient` / `TTSProvider` protocols.
+- **Isolated Ports & Commit Style:** Run dev/smoke backends on isolated port `8015` (`VITE_API_TARGET=http://127.0.0.1:8015`); never kill or reuse host port `8000` or live local `llama-server` on port `8088` (`qwen3-4b-intent`). Format commits as `<emoji> <type>(<scope>): <concise ASD-STE100 imperative action + purpose>` (`💠 feat`, `🔧 fix`, `📐 refactor`, `🎨 ui`, `📄 docs`, `🧪 test`, `🛡️ security`, `⚡ perf`, `⚙️ chore`), with zero agent names or `Co-Authored-By` trailers.

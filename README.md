@@ -87,7 +87,7 @@ jamovai/
 │   ├── FEATURE_MAP.md           # Materialized technical memory, DX commands, invariants, gotchas
 │   └── archive/m1-legacy/       # Archived M1 3-agent contract and historical reports
 └── handoff/
-    ├── BRIEF.md                 # Strategic Wang Memo (Milestone 2 draft / gate)
+    ├── BRIEF.md                 # Approved Milestone 2 Wang Memo (momentum-first plan)
     └── GARDENING_QUEUE.md       # Pattern Buffer Queue for systemic lint and debt sweeps
 ```
 
