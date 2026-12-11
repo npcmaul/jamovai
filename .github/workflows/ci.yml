@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync backend environment
+        run: uv sync --frozen
+
+      - name: Run Ruff lint
+        run: uv run ruff check app tests
+
+      - name: Run pytest with strict ResourceWarning gate
+        run: uv run pytest -v -W error::ResourceWarning
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run TypeScript strict typecheck
+        run: npx tsc --noEmit
+
+      - name: Run Vitest unit and component tests
+        run: npm test -- --run
+
+      - name: Build production bundle
+        run: npm run build
+
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check zero tracked secrets, zero active personal path leaks, and zero conflict markers
+        run: |
+          ! git ls-files | grep -E '(^|/)\.env(\.|$)|\.pem$|\.key$|id_rsa|id_ed25519|credentials\.json|openbot\.db$' | grep -vE '(^|/)\.env\.(example|sample|template)$'
+          ! grep -rnE '(^|[^a-zA-Z0-9_.-])/home/[a-zA-Z0-9_-]+' --exclude-dir=.git --exclude-dir=archive .
+          ! grep -rnE '^(<<<<<<<|=======|>>>>>>>)' --exclude-dir=.git .
