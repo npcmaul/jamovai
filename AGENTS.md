@@ -4,7 +4,7 @@
 
 1. **Strategic Layer (Pre-Execution, in `second-brain`):**
    - Capture scope, **Trust Ladder Rung**, **Door Type** (`Two-Way Door` vs `One-Way Door`), and **Programmatic Verifiability** in `handoff/BRIEF.md`.
-   - **Hard One-Way Door Rule:** Irreversible or low-verifiability changes (schema/data drops, privacy contract shifts, license shifts, `git push`, production deploys) require explicit human approval and never auto-merge.
+   - **Hard One-Way Door Rule:** Merging to `main`, pushing directly to `main`, editing `.github/workflows/`, schema/data drops, privacy contract shifts, license shifts, and production deploys require explicit human approval and never auto-merge. Pushing a verified feature branch (`feat/<slice>`) and opening a PR after `@interrogator PASS` is an allowed `Two-Way Door` under Model 2 (repo-scoped PAT + protected `main` ruleset).
 2. **Execution Layer (In-Repo, Unmodified `backnotprop/pstack`):**
    - Execute with unmodified `pstack` (`/poteto-mode`, 60 skills, 24 principles, `/architect`, `/tdd`, `/correct`, `/statechart`, `/interrogate`, `/no-comments`).
    - Map Cursor idioms to `agy` via `~/Projects/github/npcmaul/agent-stack/pstack/docs/harness/antigravity.md`.
@@ -17,8 +17,9 @@
 
 ## 3. OpenBot 2-Bot Pipeline (100% `agy`, Cross-Family)
 
-- `@poteto` (`claude-sonnet-5-5-high` / `claude-opus-5-5-high`): primary `poteto-agent` owning research, architecture, implementation, live verification, `/no-comments`, and `verify-hygiene.sh` in one continuous context.
+- `@poteto` (`claude-sonnet-5-5-high` / `claude-opus-5-5-high`): primary `poteto-agent` owning research, architecture, implementation on a feature branch (`feat/<slice>` / `fix/<slug>`), live verification, `/no-comments`, `verify-hygiene.sh`, and post-review PR delivery (`git push -u origin <branch>`, `gh pr create` with Verification Artifacts + 3-5 bullet Learning Summary, `gh run watch`).
 - `@interrogator` (`gemini-4-neon-xhigh`): fresh-context cross-family adversarial reviewer running `/interrogate`, `/blast-radius`, `/correct`, `comment-sicko`, and `/unslop`, writing `PASS` or `NEEDS_FIX` to `handoff/REVIEW.md` and appending systemic patterns to `handoff/GARDENING_QUEUE.md`.
+- **Human Merge Gate (Model 2):** Never push directly to `main`, never force-push, never merge PRs autonomously, and never edit `.github/workflows/` from the sandbox PAT; Maulana reviews the PR diff + Learning Summary and performs the final merge to protected `main`.
 
 ## 4. Host Guardrails
 

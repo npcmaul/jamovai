@@ -1,8 +1,8 @@
 # Strategic Brief - JamovAI Milestone 2 (`handoff/BRIEF.md`)
 
-**Status:** `APPROVED - LOCKED FOR FASE 5 SLICE EXECUTION`
-Strategic direction and momentum-first slice order locked by Maulana on `2026-12-11`.
-Write per-slice implementation specs just-in-time immediately before starting each slice, grounded in current code and verified outputs (never upfront waterfall specs).
+**Status:** `MILESTONE 2 COMPLETE & MERGED (4269cb5) - MODEL 2 PR WORKFLOW ACTIVE FOR MILESTONE 3+`
+Milestone 2 (`S2.1` Descriptives `bb82dc2`, `S2.2` Editable Grid `da08f10`, `S2.3` Variable Editor `4269cb5`) is verified on `main` (`164` pytest, `53` vitest, `@interrogator PASS`, GitHub Actions CI `3/3` green).
+Before coding Milestone 3, settle the M3 scope checkpoint below (next easiest Jamovi tests vs R `jmv` adapter behind `StatsEngine`) and write per-slice specs just-in-time.
 
 ## 1. One-Line Sanity Check
 
@@ -14,7 +14,7 @@ Write per-slice implementation specs just-in-time immediately before starting ea
 ## 2. Trust Ladder, Door Type & Verifiability Boundary
 
 - **Trust Ladder Rung:** `Rung 3 (Hard CI + Managed Pre-Commit Hook + Feature Map)`
-- **Door Type:** `Two-Way Door (Reversible)` for local Milestone 2 feature slices; `One-Way Door` remains mandatory for `git push`, privacy/schema contract changes, or adding copyleft/R dependencies
+- **Door Type:** `Two-Way Door (Reversible)` for feature-branch implementation, verified branch push (`feat/<slice>`), and PR creation after `@interrogator PASS` (Model 2); `One-Way Door` remains mandatory for merging PRs to protected `main`, pushing directly to `main`, editing `.github/workflows/`, privacy/schema contract changes, or adding copyleft/R dependencies
 - **Programmatic Verifiability:** `High` (pytest against analytical `scipy.stats` references + `-W error::ResourceWarning`, subprocess execution of generated Python syntax, `tsc --noEmit`, Vitest interaction/privacy tests, `vite build`, isolated port `8015` live smoke, `verify-hygiene.sh`, and GitHub Actions CI)
 
 ## 3. Alexandr Wang 4-Step - One-Page Memo (6 Questions)
@@ -45,9 +45,9 @@ Write per-slice implementation specs just-in-time immediately before starting ea
 
 ## 5. Slice Acceptance Checklist (Mandatory Per Slice in Fase 5)
 
-- [ ] `@poteto` runs `/poteto-mode` on 1 slice at a time; updates `docs/FEATURE_MAP.md` in the same atomic commit
+- [ ] `@poteto` runs `/poteto-mode` on a dedicated feature branch (`feat/<slice>` / `fix/<slug>`), 1 slice at a time; updates `docs/FEATURE_MAP.md` in the same atomic commit
 - [ ] Real runtime proof executed on isolated port `8015` (`principle-prove-it-works`)
 - [ ] Sequential gates green (`ruff`, `pytest -W error::ResourceWarning`, `tsc --noEmit`, `vitest --run`, `vite build`)
 - [ ] Hygiene gate passes (`bash ~/Projects/github/npcmaul/agent-stack/scripts/verify-hygiene.sh .`)
 - [ ] Cross-family `@interrogator` fresh-context verdict `PASS` recorded in `handoff/REVIEW.md`
-- [ ] Atomic local commits use refined emoji + ASD-STE100 format; `git push` waits for Maulana's approval
+- [ ] Atomic commits use refined emoji + ASD-STE100 format; after `@interrogator PASS`, `@poteto` runs `git push -u origin <branch>`, opens PR (`gh pr create`) with Verification Artifacts + 3-5 bullet Learning Summary, and verifies CI green (`gh run watch`) for Maulana's final review and merge to protected `main`
