@@ -48,7 +48,8 @@ PAIRED_RULE = (
     "differences, so explain the average difference, its spread, and the confidence interval. "
     "Never mention Levene's test, independent groups, Welch's F, or eta/omega squared. Read the "
     "live numbers from results_summary (paired_t, paired_df, paired_p, paired_mean_diff, "
-    "paired_sd_diff, cohens_d), diagnostics, and target.value when present. When "
+    "paired_sd_diff, paired_ci_low, paired_ci_high, cohens_d), diagnostics, and target.value "
+    "when present. When "
     "normality_violated is true, note that the differences depart from a bell shape."
 )
 

@@ -90,6 +90,8 @@ class ExplainResultsSummary(BaseModel):
     paired_p: float | None = None
     paired_mean_diff: float | None = None
     paired_sd_diff: float | None = None
+    paired_ci_low: float | None = None
+    paired_ci_high: float | None = None
     welch_anova_f: float | None = None
     welch_anova_df2: float | None = None
     welch_anova_p: float | None = None

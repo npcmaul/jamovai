@@ -142,12 +142,12 @@ _CONCEPTS: dict[str, _Concept] = {
             "means a precise estimate; one that crosses zero means the direction is unclear."
         ),
         standard=(
-            "{label}{v_par} is the 95 percent confidence interval for the mean paired difference, "
-            "built from the standard error and the t critical value."
+            "{label}{ci_par} is the 95 percent confidence interval for the mean paired "
+            "difference, built from the standard error and the t critical value."
         ),
         technical=(
-            "{label}{v_par} uses the paired standard error and the 97.5th percentile of t with n "
-            "minus 1 degrees of freedom. It assumes the differences are approximately normal."
+            "{label}{ci_par} uses the paired standard error and the 97.5th percentile of t with "
+            "n minus 1 degrees of freedom. It assumes the differences are approximately normal."
         ),
     ),
     "cohens_d": _Concept(
@@ -478,6 +478,7 @@ def build_paired_fallback(payload: ExplainContextPayload, depth: ExplanationDept
         "n_used": analysis.n_used,
         "value": value or "not available",
         "v_par": f" (here {value})" if value is not None else "",
+        "ci_par": "",
         "shapiro_p": _fmt_value(diag.shapiro_p_min if diag else None, is_p_value=True)
         or "not computed",
         "t": _fmt_value(res.paired_t if res else None) or "not computed",
@@ -486,6 +487,10 @@ def build_paired_fallback(payload: ExplainContextPayload, depth: ExplanationDept
         "sd_diff": _fmt_value(res.paired_sd_diff if res else None) or "not computed",
         "d": _fmt_value(res.cohens_d if res else None) or "not computed",
     }
+    ci_low = _fmt_value(res.paired_ci_low if res else None)
+    ci_high = _fmt_value(res.paired_ci_high if res else None)
+    if ci_low is not None and ci_high is not None:
+        context["ci_par"] = f" (here [{ci_low}, {ci_high}])"
     text = template.format(**context)
 
     normal_bad = diag is not None and diag.normality_violated is True

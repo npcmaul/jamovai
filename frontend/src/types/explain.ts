@@ -72,6 +72,8 @@ export interface ExplainResultsSummary {
   paired_p?: number | null;
   paired_mean_diff?: number | null;
   paired_sd_diff?: number | null;
+  paired_ci_low?: number | null;
+  paired_ci_high?: number | null;
 }
 
 export interface ExplainContextPayload {

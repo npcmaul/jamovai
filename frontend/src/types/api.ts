@@ -486,6 +486,7 @@ export interface PairedTTestResponse {
   ttest_rows: PairedTTestRow[];
   assumptions: AssumptionsResult;
   descriptives: GroupDescriptives[];
+  difference_sd: number;
   diagnostics: PairedTTestDiagnosticsResult;
   boxplot_groups: BoxplotGroupData[] | null;
   notes: string[];

@@ -114,6 +114,7 @@ const RESULT: PairedTTestResponse = {
     shapiro_p: 0.0461,
     normality_violated: true,
   },
+  difference_sd: 4.6831,
   boxplot_groups: [
     {
       name: "Difference",
@@ -200,6 +201,30 @@ describe("Paired samples t-test workspace slice", () => {
     expect(screen.getByText("Difference Boxplot")).toBeInTheDocument();
   });
 
+  it("renders the difference boxplot independently of descriptives", () => {
+    useWorkspaceStore.setState({
+      pairedResult: {
+        ...RESULT,
+        descriptives: [],
+        analysis: {
+          ...RESULT.analysis,
+          options: {
+            ...RESULT.analysis.options,
+            descriptives: false,
+            boxplot: true,
+          },
+        },
+      },
+    });
+    render(<App initialEntered />);
+
+    expect(screen.queryByTestId("paired-descriptives-table")).toBeNull();
+    expect(
+      screen.getByRole("img", { name: "Group boxplot of Difference" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Difference Boxplot")).toBeInTheDocument();
+  });
+
   it("hides optional outputs when their toggles are off", () => {
     useWorkspaceStore.setState({
       pairedResult: {
@@ -253,6 +278,8 @@ describe("Paired samples t-test workspace slice", () => {
     expect(payload.results_summary?.paired_p).toBeCloseTo(0.0517);
     expect(payload.results_summary?.paired_mean_diff).toBeCloseTo(4.2857);
     expect(payload.results_summary?.paired_sd_diff).toBeCloseTo(4.6831);
+    expect(payload.results_summary?.paired_ci_low).toBeCloseTo(-0.0457);
+    expect(payload.results_summary?.paired_ci_high).toBeCloseTo(8.6171);
     expect(payload.results_summary?.cohens_d).toBeCloseTo(0.9152);
     expect(payload.analysis?.groups.map((group) => group.name)).toEqual([
       "before_score",

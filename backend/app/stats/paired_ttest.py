@@ -131,17 +131,16 @@ def compute_paired_ttest(
         )
 
     descriptives = []
+    difference_desc = compute_group_descriptives("Difference", differences)
     if options.descriptives:
         descriptives = [
             compute_group_descriptives(request.variable_1, first),
             compute_group_descriptives(request.variable_2, second),
-            compute_group_descriptives("Difference", differences),
+            difference_desc,
         ]
 
     boxplot_groups = (
-        [compute_boxplot_group(descriptives[2], differences)]
-        if options.boxplot and len(descriptives) >= 3
-        else None
+        [compute_boxplot_group(difference_desc, differences)] if options.boxplot else None
     )
 
     syntax_meta = build_syntax_metadata(dataset, [request.variable_1, request.variable_2])
@@ -193,6 +192,7 @@ def compute_paired_ttest(
         ttest_rows=rows,
         assumptions=AssumptionsResult(levene=None, shapiro_wilk=shapiro_result),
         descriptives=descriptives,
+        difference_sd=sd_diff,
         diagnostics=diagnostics,
         boxplot_groups=boxplot_groups,
         notes=notes,

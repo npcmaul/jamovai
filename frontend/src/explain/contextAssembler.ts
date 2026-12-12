@@ -345,6 +345,8 @@ function summarizePaired(res: PairedTTestResponse): {
       paired_p: row?.p_value ?? null,
       paired_mean_diff: row?.mean_diff ?? null,
       paired_sd_diff: row?.sd_diff ?? null,
+      paired_ci_low: row?.ci_low ?? null,
+      paired_ci_high: row?.ci_high ?? null,
       cohens_d: row?.cohens_d ?? null,
     },
   };

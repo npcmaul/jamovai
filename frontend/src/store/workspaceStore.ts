@@ -164,7 +164,7 @@ function reconcileSelectionsForColumns(
       "");
   const pairedVariable2 =
     state.pairedVariable2 &&
-    colByName.has(state.pairedVariable2) &&
+    numericNames.has(state.pairedVariable2) &&
     state.pairedVariable2 !== pairedVariable1
       ? state.pairedVariable2
       : (numericCols.find((col) => col.name !== pairedVariable1)?.name ?? "");
@@ -1023,7 +1023,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         isPairedRunning: false,
         pairedError:
           activeDatasetId && (!pairedVariable1 || !pairedVariable2)
-            ? "Select two different numeric variables to pair."
+            ? "Select two different numeric variables to pair, or upload a dataset with two numeric measurements."
             : null,
       });
       return;

@@ -224,7 +224,7 @@ export function PairedTTestPane() {
                       data-explain-kind="table_cell"
                       data-explain-label={ciLabel}
                       data-explain-parent="Paired T-Test Table"
-                      data-explain-value={String(row.ci_low)}
+                      data-explain-value={`[${formatNum(row.ci_low, 2)}, ${formatNum(row.ci_high, 2)}]`}
                       data-explain-active={isActive("paired.results.ci", ciLabel)}
                     >
                       [{formatNum(row.ci_low, 2)}, {formatNum(row.ci_high, 2)}]
@@ -424,7 +424,12 @@ export function PairedTTestPane() {
       {analysis.options.boxplot && result.boxplot_groups && result.boxplot_groups.length > 0 && (
         <BoxplotSVG
           groups={result.boxplot_groups}
-          descriptives={descriptives.map((desc) => ({ name: desc.name, sd: desc.sd }))}
+          descriptives={[
+            {
+              name: "Difference",
+              sd: result.difference_sd,
+            },
+          ]}
           dependentVar="Difference"
           groupingVar={null}
           varianceViolated={false}

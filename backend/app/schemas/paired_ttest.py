@@ -68,6 +68,7 @@ class PairedTTestResponse(BaseModel):
     ttest_rows: list[PairedTTestRow]
     assumptions: AssumptionsResult
     descriptives: list[GroupDescriptives]
+    difference_sd: float
     diagnostics: PairedTTestDiagnostics
     boxplot_groups: list[BoxplotGroupData] | None = None
     notes: list[str]

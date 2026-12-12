@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -15,9 +16,10 @@ from scipy import stats as scipy_stats
 from app.config import SettingsStore
 from app.explain.cache import StaticConceptCache
 from app.explain.fallback import build_context_aware_fallback
+from app.explain.paired_fallback import build_paired_fallback
 from app.explain.prompts import build_explain_prompts
 from app.main import create_app
-from app.schemas.explain import ExplainContextPayload
+from app.schemas.explain import ExplainContextPayload, ExplanationDepth
 from app.schemas.paired_ttest import PairedTTestOptions, PairedTTestRequest
 from app.stats.datasets import parse_csv_bytes
 from app.stats.engine import SciPyStatsEngine
@@ -152,6 +154,22 @@ def test_paired_ttest_matches_scipy_and_computes_effect_size() -> None:
     assert response.boxplot_groups is not None
     assert response.boxplot_groups[0].name == "Difference"
     assert response.boxplot_groups[0].n == n
+
+
+def test_paired_boxplot_is_independent_of_descriptives_toggle() -> None:
+    response = _run(
+        variable_1="before",
+        variable_2="after",
+        options=PairedTTestOptions(descriptives=False, boxplot=True),
+    )
+    assert response.descriptives == []
+    assert response.boxplot_groups is not None
+    assert response.boxplot_groups[0].name == "Difference"
+    assert response.boxplot_groups[0].n == response.analysis.n_used
+    assert response.difference_sd == pytest.approx(response.ttest_rows[0].sd_diff)
+    assert response.boxplot_groups[0].median == pytest.approx(
+        float(np.median(_pairs()[0] - _pairs()[1]))
+    )
 
 
 def test_paired_ttest_drops_incomplete_pairs() -> None:
@@ -318,6 +336,8 @@ def test_paired_explain_fallback_depth_limits_and_eli5_jargon() -> None:
             "paired_p": response.ttest_rows[0].p_value,
             "paired_mean_diff": response.ttest_rows[0].mean_diff,
             "paired_sd_diff": response.ttest_rows[0].sd_diff,
+            "paired_ci_low": response.ttest_rows[0].ci_low,
+            "paired_ci_high": response.ttest_rows[0].ci_high,
             "cohens_d": response.ttest_rows[0].cohens_d,
         },
     }
@@ -351,3 +371,68 @@ def test_paired_explain_fallback_depth_limits_and_eli5_jargon() -> None:
     assert "PAIRED SAMPLES T-TEST CONTEXT" in prompt
     assert "paired_t" in prompt
     assert "structured analysis context" in user_prompt.lower()
+
+
+def test_paired_ci_explanation_grounds_both_bounds() -> None:
+    response = _run(variable_1="before", variable_2="after")
+    row = response.ttest_rows[0]
+    payload = ExplainContextPayload.model_validate(
+        {
+            "request_id": "req_paired_ci",
+            "mode": "spoken_concise",
+            "user_level": "intermediate",
+            "comprehension_tier": "understand",
+            "refinement_direction": "none",
+            "revision_step": 0,
+            "audio_enabled": False,
+            "dataset_loaded": True,
+            "analysis": {
+                "test_id": "paired_ttest",
+                "dependent_var": "before",
+                "grouping_var": "after",
+                "group_order": [],
+                "n_used": response.analysis.n_used,
+                "n_missing": 0,
+                "groups": [
+                    {"name": desc.name, "n": desc.n, "mean": desc.mean, "sd": desc.sd}
+                    for desc in response.descriptives
+                ],
+                "options_enabled": ["student_t", "cohens_d", "shapiro_wilk"],
+            },
+            "diagnostics": {
+                "shapiro_p_min": response.diagnostics.shapiro_p,
+                "normality_violated": response.diagnostics.normality_violated,
+            },
+            "results_summary": {
+                "paired_t": row.statistic,
+                "paired_df": row.df,
+                "paired_p": row.p_value,
+                "paired_mean_diff": row.mean_diff,
+                "paired_sd_diff": row.sd_diff,
+                "paired_ci_low": row.ci_low,
+                "paired_ci_high": row.ci_high,
+                "cohens_d": row.cohens_d,
+            },
+            "target": {
+                "id": "paired.results.ci",
+                "kind": "table_cell",
+                "label": "95% confidence interval",
+                "value": row.ci_low,
+                "parent_component": "Paired Samples T-Test",
+            },
+        }
+    )
+    expected_interval = f"[{row.ci_low:.2f}, {row.ci_high:.2f}]"
+    for depth in (ExplanationDepth.STANDARD, ExplanationDepth.TECHNICAL):
+        text = build_paired_fallback(payload, depth)
+        assert expected_interval in text
+        assert f"{row.ci_low:.2f}" in text
+        assert f"{row.ci_high:.2f}" in text
+
+    system_prompt, user_prompt = build_explain_prompts(payload)
+    assert "paired_ci_low" in system_prompt
+    assert "paired_ci_high" in system_prompt
+    context = json.loads(user_prompt.split("\n", 1)[1])
+    summary = context["results_summary"]
+    assert summary["paired_ci_low"] == pytest.approx(row.ci_low)
+    assert summary["paired_ci_high"] == pytest.approx(row.ci_high)
