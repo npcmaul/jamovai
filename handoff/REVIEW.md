@@ -1,38 +1,35 @@
-# Adversarial review - Milestone 2 Slice 2.3 (Variable Editor)
+# Adversarial review - Clean-data scope update & Milestone 3 Slice 3.1 (Flexible Split-Pane Layout)
 
 Verdict: **PASS** (Round 2 re-review)
 
-Reviewer: `@interrogator` (fresh-context cross-family audit against `HEAD` `da08f10`).
-Scope audited: `18` modified production/doc files and `3` untracked files (`backend/tests/test_variable_editor.py`, `frontend/src/components/VariableEditor.tsx`, `frontend/tests/VariableEditor.test.tsx`).
+Reviewer: `@interrogator` (fresh-context cross-family audit against `HEAD` `9ea0fbb`).
+Scope audited: `5` modified files (`handoff/BRIEF.md`, `docs/FEATURE_MAP.md`, `frontend/src/App.tsx`, `frontend/src/components/AnalysisRibbon.tsx`, `frontend/src/components/VariableEditor.tsx`) and `3` untracked files (`frontend/src/components/SplitPaneDivider.tsx`, `frontend/src/store/layoutStore.ts`, `frontend/tests/FlexibleLayout.test.tsx`).
 
 ## Verification artifacts (independently re-verified sequentially)
 
 | Gate | Command | Result |
 |---|---|---|
 | Backend lint | `cd backend && .venv/bin/ruff check app tests` | `PASS` (`All checks passed!`) |
-| Backend tests | `cd backend && .venv/bin/pytest -v -W error::ResourceWarning` | `PASS` (`164 passed, 1 warning in 11.87s`; pre-existing Starlette `httpx2` deprecation warning only, zero `ResourceWarning`) |
+| Backend tests | `cd backend && .venv/bin/pytest -v -W error::ResourceWarning` | `PASS` (`164 passed, 1 warning in 10.68s`; pre-existing Starlette `httpx2` deprecation warning only, zero `ResourceWarning`) |
 | Frontend types | `cd frontend && npx tsc --noEmit` | `PASS` (exit `0`) |
-| Frontend tests | `cd frontend && npm test -- --run` | `PASS` (`13` files, `53` tests in `3.58s`) |
-| Frontend build | `cd frontend && npm run build` | `PASS` (`dist/assets/index-CPPPIgK2.js 416.84 kB`, `1.15s`) |
-| Live smoke (`5173` proxy + `8015`) | Non-destructive uploaded CSV (`dose` with `0.00001`/`0.00002`, `score (mg/dL)` -> `post_score`), `\x7f` and whitespace-duplicate `422` checks, Descriptives + t-Test subprocess syntax parity, `study_scores` read-only check | `PASS` (`del_status=422`, `ws_dup_status=422`, `rename_ms=0.046`, `sci_ms=0.028`, `desc_ms=0.915`, `ttest_ms=2.074`, `rss_mib=128.7`, `study_scores` untouched) |
+| Frontend tests | `cd frontend && npm test -- --run` | `PASS` (`14` files, `57` tests in `3.19s`) |
+| Frontend build | `cd frontend && npm run build` | `PASS` (`dist/assets/index-CqBCZ116.js 423.82 kB`, `index-BWw5RcA8.css 34.48 kB`, `1.03s`; compiled CSS verified `width:clamp(300px,var(--sidebar-width,410px),calc(100% - 368px))`) |
+| Live smoke (`5173` + `8015`) | Non-destructive HTML `200`, `/api/datasets` proxy `200`, `/api/health` `200`, temporary uploaded CSV Descriptives + t-Test, `study_scores` read-only check | `PASS` (`study_rows=48`, `desc_ms=0.813`, `ttest_ms=1.933`, `rss_mib=57.9`, `study_scores` untouched, ports `5173`/`8015` left running) |
 | Hygiene | `bash verify-hygiene.sh .` | `PASS` (`HYGIENE GATE: PASS`) |
-| Comment audit | Diff + `3` untracked files | `PASS` (`0` newly introduced comments, docstrings, or suppressions; `0` rotted comments) |
+| Comment audit | All `6` scoped code/test files | `PASS` (`0` comments, `0` docstrings, `0` suppressions) |
 
 ## Round 1 blocking findings - verified resolved
 
-1. **Atomic `VariableEditor` close and column-switch safety (`frontend/src/store/workspaceStore.ts:575-588`, `frontend/src/components/VariableEditor.tsx:117-123`):** `updateVariableMetadata` closes `editingVariableColumn` atomically inside `set(...)` only when `state.editingVariableColumn === prevName` and gates `variableError` writes on `state.editingVariableColumn === columnName`, while `VariableEditor.tsx` no longer invokes `onClose()` in its post-`await` continuation.
-   Verified by re-running the Round 1 bug-proof probes (`F1a` stayed on `study_method`, `F1b` closed atomically without remounting an unlocked editor) and the new Vitest regression test (`frontend/tests/VariableEditor.test.tsx:679-789`).
-2. **Independent t-Test Levene's table variable label (`frontend/src/components/ResultsPane.tsx:378-384`):** The Levene's table `Variable` cell now renders `formatVariableDisplay(analysis.dependent_var, columns)` with a raw-name `title` tooltip matching `DescriptivesPane.tsx:260-262`.
-   Verified by re-running probe `F2` and `frontend/tests/VariableEditor.test.tsx`.
-3. **Unified numeric `value_labels` resolution across scientific notation (`frontend/src/types/api.ts:32-121`, `frontend/src/components/VariableEditor.tsx:37-46,74-78`, `frontend/src/components/BoxplotSVG.tsx:227-228`, `frontend/src/components/DescriptivesPane.tsx:255-272,360-381,435`, `frontend/src/components/ResultsPane.tsx:482-489,543-552,576`):** `normalizeLevelKey` and `lookupValueLabel` (with `Object.hasOwn` guards and finite numeric equality normalizing `-0` to `0`) are shared across the grid, variable editor, tables, and boxplots.
-   Verified by re-running probe `F3` (`0.00001` with `value_labels["1e-05"]` now renders `"Micro-dose"`), the new Vitest test (`frontend/tests/VariableEditor.test.tsx:791-859`), and the live `5173`/`8015` scientific-notation smoke check.
+1. **Icon-only `sidebar-collapse-button` `Ctrl/Cmd+Click` safety (`frontend/src/App.tsx:213-230`, `frontend/src/components/AnalysisRibbon.tsx:85-89`, `frontend/tests/FlexibleLayout.test.tsx`):** `sidebar-collapse-button` now exposes `data-explain-id="workspace.controls.collapse"`, `data-explain-kind="option_control"`, `data-explain-label="Collapse controls panel"`, and `data-explain-parent="Workspace Controls"`, and both `sidebar-collapse-button` and `sidebar-toggle-button` guard `onClick` with `!event.ctrlKey && !event.metaKey`.
+   Verified by re-running probe `S31-1` (`collapsed=false`, `sentExplains=1`) and `frontend/tests/FlexibleLayout.test.tsx`.
+2. **Internal consistency of `handoff/BRIEF.md` (`handoff/BRIEF.md:3,5,17,19,54,59`):** All sections now consistently reflect Open Delegation within the clean-data pilot boundary, approval-gated commits and major architectural decisions (pure Python vs R `jmv` adapter), and host-terminal-only `git push`.
 
 ## Round 1 non-blocking observations - verified resolved
 
-- `backend/app/schemas/dataset.py:18`: `_validate_clean_text` now rejects ASCII `DEL` (`ord(ch) == 127`) alongside `< 32` (`422` verified in pytest and live smoke).
-- `backend/app/schemas/dataset.py:141-152`: `_validate_value_labels` now tracks `seen_keys` and rejects whitespace-colliding duplicate keys (`{"1": "Control", " 1 ": "Treatment"}`) with HTTP `422` (verified in pytest and live smoke).
-- Both Slice 2.3 systemic patterns in `handoff/GARDENING_QUEUE.md` are marked `WEEDED`.
+- `frontend/src/store/layoutStore.ts:8,34,102-113` and `frontend/src/App.tsx:191`: `DIVIDER_WIDTH = 8` reserves `368px` (`MIN_RESULTS_WIDTH + DIVIDER_WIDTH`) so a `1024px` viewport keeps the full `360px` results floor (`calc(100% - 368px)`), and `setSidebarWidth` skips no-op `localStorage.setItem` / Zustand updates when `clamped === get().sidebarWidth`.
+- `docs/FEATURE_MAP.md:31,52,74`: Section 2 heading updated to `User-Facing Surface Topology (Verified & Active Slices)` and divider width documented cleanly.
+- `handoff/GARDENING_QUEUE.md:25`: Updated to reflect `App.tsx:213-222` resolved (`Count` reduced from `2` to `1`; pre-existing `DatasetPanel.tsx:83-100` remains `OPEN` for a future gardening pass).
 
 ## Non-blocking wrap-up note
 
-- Flip `docs/FEATURE_MAP.md:63` (`M2 - Slice 2.3`) from `IMPLEMENTED (VERIFYING)` to `VERIFIED` and re-run `verify-hygiene.sh .` before creating the atomic Slice 2.3 local commit.
+- Flip `docs/FEATURE_MAP.md:74` (`M3 - Slice 3.1`) from `IMPLEMENTED (VERIFYING)` to `VERIFIED` and re-run `verify-hygiene.sh .` before presenting the summary, doc diff, audit result, and next-slice proposal for Maulana's commit approval.

@@ -266,7 +266,7 @@ export function VariableEditor({
                           color: "var(--ink-primary)",
                         }
                   }
-                  className="rounded-lg border px-2 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-45"
+                  className="truncate rounded-lg border px-1.5 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   {option.label}
                 </button>

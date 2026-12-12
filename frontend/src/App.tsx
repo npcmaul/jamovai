@@ -1,4 +1,5 @@
-import { type MouseEvent, useEffect, useState } from "react";
+import { PanelLeftClose } from "lucide-react";
+import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from "react";
 import { AnalysisRibbon } from "./components/AnalysisRibbon";
 import { DatasetPanel } from "./components/DatasetPanel";
 import { DescriptivesOptionsPanel } from "./components/DescriptivesOptionsPanel";
@@ -8,6 +9,7 @@ import { ExplainBubble } from "./components/ExplainBubble";
 import { LandingPage } from "./components/LandingPage";
 import { ResultsPane } from "./components/ResultsPane";
 import { SettingsModal } from "./components/SettingsModal";
+import { SplitPaneDivider } from "./components/SplitPaneDivider";
 import { TTestOptionsPanel } from "./components/TTestOptionsPanel";
 import { TopBar } from "./components/TopBar";
 import {
@@ -15,6 +17,7 @@ import {
   resolveExplainTargetFromOrigin,
 } from "./explain/contextAssembler";
 import { useExplainStore } from "./store/explainStore";
+import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, useLayoutStore } from "./store/layoutStore";
 import { useUiPrefsStore } from "./store/uiPrefsStore";
 import { useWorkspaceStore } from "./store/workspaceStore";
 
@@ -28,8 +31,15 @@ export function App({ initialEntered = false }: AppProps) {
   const openDevSettings = useWorkspaceStore((s) => s.openDevSettings);
   const activeAnalysis = useWorkspaceStore((s) => s.activeAnalysis);
   const applyUiPrefs = useUiPrefsStore((s) => s.applyToDocument);
+  const sidebarWidth = useLayoutStore((s) => s.sidebarWidth);
+  const sidebarCollapsed = useLayoutStore((s) => s.sidebarCollapsed);
+  const setSidebarWidth = useLayoutStore((s) => s.setSidebarWidth);
+  const setSidebarCollapsed = useLayoutStore((s) => s.setSidebarCollapsed);
+  const resetSidebarWidth = useLayoutStore((s) => s.resetSidebarWidth);
   const [hasEnteredApp, setHasEnteredApp] = useState(initialEntered);
   const [modifierHeld, setModifierHeld] = useState(false);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const sidebarRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     applyUiPrefs();
@@ -120,6 +130,16 @@ export function App({ initialEntered = false }: AppProps) {
     useExplainStore.getState().openAndExplain(payload, resolved.anchor);
   };
 
+  const handleToggleSidebar = () => {
+    if (!sidebarCollapsed) {
+      const anchor = useExplainStore.getState().anchorElement;
+      if (anchor?.closest('[data-testid="control-sidebar"]')) {
+        useExplainStore.getState().closeBubble();
+      }
+    }
+    setSidebarCollapsed(!sidebarCollapsed);
+  };
+
   if (!hasEnteredApp) {
     return (
       <>
@@ -147,48 +167,90 @@ export function App({ initialEntered = false }: AppProps) {
         }}
       />
 
-      <AnalysisRibbon />
+      <AnalysisRibbon
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={handleToggleSidebar}
+      />
 
-      {/* Explicit Jamovi Two-Zone Split with Independent Left/Right Scroll */}
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[410px_minmax(0,1fr)] lg:overflow-hidden">
-        <aside
-          data-testid="control-sidebar"
-          data-scroll-pane="controls"
-          aria-label="Dataset and analysis controls"
-          style={{
-            background: "var(--bg-sidebar-gradient)",
-            borderColor: "var(--accent-indigo)",
-          }}
-          className="sidebar-scroll space-y-4 border-b p-4 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:border-r-2 lg:border-b-0 lg:p-5"
-        >
-          <div
+      <main
+        ref={mainRef}
+        style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+        className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden"
+      >
+        {!sidebarCollapsed && (
+          <aside
+            id="workspace-control-sidebar"
+            ref={sidebarRef}
+            data-testid="control-sidebar"
+            data-scroll-pane="controls"
+            aria-label="Dataset and analysis controls"
             style={{
-              backgroundColor: "var(--accent-indigo)",
-              color: "var(--accent-fg)",
+              background: "var(--bg-sidebar-gradient)",
+              borderColor: "var(--accent-indigo)",
             }}
-            className="flex items-center justify-between rounded-lg px-3 py-2"
+            className="sidebar-scroll w-full space-y-4 border-b p-4 lg:h-full lg:w-[clamp(300px,var(--sidebar-width,410px),calc(100%_-_368px))] lg:shrink-0 lg:overflow-y-auto lg:overscroll-contain lg:border-b-0 lg:p-5"
           >
-            <span className="text-[11px] font-semibold tracking-wider uppercase">
-              Data &amp; Analysis Controls
-            </span>
-            <span
+            <div
               style={{
-                backgroundColor: "var(--accent-soft)",
-                color: "var(--accent-soft-ink)",
+                backgroundColor: "var(--accent-indigo)",
+                color: "var(--accent-fg)",
               }}
-              className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+              className="flex items-center justify-between gap-2 rounded-lg px-3 py-2"
             >
-              Workspace
-            </span>
-          </div>
+              <span className="truncate text-[11px] font-semibold tracking-wider uppercase">
+                Data &amp; Analysis Controls
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    color: "var(--accent-soft-ink)",
+                  }}
+                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                >
+                  Workspace
+                </span>
+                <button
+                  type="button"
+                  data-testid="sidebar-collapse-button"
+                  data-explain-id="workspace.controls.collapse"
+                  data-explain-kind="option_control"
+                  data-explain-label="Collapse controls panel"
+                  data-explain-parent="Workspace Controls"
+                  aria-label="Collapse controls panel"
+                  title="Collapse controls panel"
+                  onClick={(event) => {
+                    if (!event.ctrlKey && !event.metaKey) {
+                      handleToggleSidebar();
+                    }
+                  }}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md opacity-90 transition hover:bg-white/15 hover:opacity-100"
+                >
+                  <PanelLeftClose className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
 
-          <DatasetPanel />
-          {activeAnalysis === "descriptives" ? (
-            <DescriptivesOptionsPanel />
-          ) : (
-            <TTestOptionsPanel />
-          )}
-        </aside>
+            <DatasetPanel />
+            {activeAnalysis === "descriptives" ? (
+              <DescriptivesOptionsPanel />
+            ) : (
+              <TTestOptionsPanel />
+            )}
+          </aside>
+        )}
+
+        {!sidebarCollapsed && (
+          <SplitPaneDivider
+            width={sidebarWidth}
+            minWidth={MIN_SIDEBAR_WIDTH}
+            maxWidth={MAX_SIDEBAR_WIDTH}
+            getContainerWidth={() => mainRef.current?.getBoundingClientRect().width}
+            getRenderedSidebarWidth={() => sidebarRef.current?.getBoundingClientRect().width}
+            onResize={setSidebarWidth}
+            onReset={resetSidebarWidth}
+          />
+        )}
 
         <section
           data-testid="results-document"
@@ -197,9 +259,9 @@ export function App({ initialEntered = false }: AppProps) {
           style={{
             backgroundColor: "var(--bg-document)",
           }}
-          className="document-scroll min-w-0 px-6 py-6 sm:px-10 sm:py-8 lg:h-full lg:overflow-y-auto lg:overscroll-contain"
+          className="document-scroll min-w-0 flex-1 px-6 py-6 sm:px-10 sm:py-8 lg:h-full lg:overflow-y-auto lg:overscroll-contain"
         >
-          <div className="mx-auto max-w-[920px]">
+          <div className={sidebarCollapsed ? "mx-auto w-full max-w-[1200px]" : "mx-auto w-full max-w-[920px]"}>
             {activeAnalysis === "descriptives" ? <DescriptivesPane /> : <ResultsPane />}
           </div>
         </section>
