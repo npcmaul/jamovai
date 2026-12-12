@@ -1,10 +1,137 @@
 export type ColumnKind = "numeric" | "categorical";
+export type MeasureType = "nominal" | "ordinal" | "continuous";
 
 export interface ColumnInfo {
   name: string;
   kind: ColumnKind;
+  measure_type?: MeasureType;
+  label?: string | null;
+  value_labels?: Record<string, string>;
   unique_count: number;
   missing_count: number;
+}
+
+export function getColumnMeasureType(col: ColumnInfo): MeasureType {
+  if (col.measure_type) {
+    return col.measure_type;
+  }
+  return col.kind === "numeric" ? "continuous" : "nominal";
+}
+
+export function isNumericOutcomeColumn(col: ColumnInfo): boolean {
+  return col.kind === "numeric" && getColumnMeasureType(col) !== "nominal";
+}
+
+export function getMeasureBadge(col: ColumnInfo): "nom" | "ord" | "cont" {
+  const measure = getColumnMeasureType(col);
+  if (measure === "nominal") return "nom";
+  if (measure === "ordinal") return "ord";
+  return "cont";
+}
+
+function parseFiniteNumber(value: PreviewCell | undefined): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      return null;
+    }
+    return Object.is(value, -0) || value === 0 ? 0 : value;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  return Object.is(parsed, -0) || parsed === 0 ? 0 : parsed;
+}
+
+export function normalizeLevelKey(value: PreviewCell | undefined, isNumeric: boolean): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (isNumeric) {
+    const parsed = parseFiniteNumber(value);
+    if (parsed !== null) {
+      return String(parsed);
+    }
+  }
+  if (typeof value === "number") {
+    return Object.is(value, -0) || value === 0 ? "0" : String(value);
+  }
+  return value.trim();
+}
+
+export function lookupValueLabel(
+  value: PreviewCell | undefined,
+  valueLabels: Record<string, string> | undefined,
+  isNumeric: boolean,
+): string | null {
+  if (value === null || value === undefined || !valueLabels) {
+    return null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+    if (Object.hasOwn(valueLabels, trimmed)) {
+      return valueLabels[trimmed]!;
+    }
+  }
+  const key = normalizeLevelKey(value, isNumeric);
+  if (!key) {
+    return null;
+  }
+  if (Object.hasOwn(valueLabels, key)) {
+    return valueLabels[key]!;
+  }
+  if (isNumeric) {
+    const targetNum = parseFiniteNumber(value);
+    if (targetNum !== null) {
+      for (const [labelKey, labelText] of Object.entries(valueLabels)) {
+        const candidateNum = parseFiniteNumber(labelKey);
+        if (candidateNum !== null && candidateNum === targetNum) {
+          return labelText;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function formatVariableDisplay(name: string, columns: ColumnInfo[]): string {
+  const col = columns.find((item) => item.name === name);
+  return col?.label || name;
+}
+
+export function formatGroupDisplay(groupKey: string, col?: ColumnInfo | null): string {
+  return lookupValueLabel(groupKey, col?.value_labels, col?.kind === "numeric") ?? groupKey;
+}
+
+export function formatCellValueLabel(
+  value: PreviewCell | undefined,
+  col: ColumnInfo,
+): string | null {
+  return lookupValueLabel(value, col.value_labels, col.kind === "numeric");
+}
+
+export interface VariableUpdateRequest {
+  name?: string;
+  measure_type?: MeasureType;
+  label?: string | null;
+  value_labels?: Record<string, string>;
+}
+
+export interface VariableUpdateResponse {
+  dataset: DatasetSummary;
+  updated_column: ColumnInfo;
+  previous_name: string;
+  compute_ms: number;
 }
 
 export interface DatasetSummary {

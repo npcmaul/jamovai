@@ -1,51 +1,38 @@
-# Adversarial review: Milestone 2 Slice 2.2 (Editable Spreadsheet Grid)
+# Adversarial review - Milestone 2 Slice 2.3 (Variable Editor)
 
-**Verdict:** `PASS`
-**Reviewer:** `@interrogator` (Gemini 4 Neon, fresh adversarial re-audit)
-**Date:** `2026-12-11`
-**Scope:** 9 modified files and 3 untracked files against `HEAD` (`bb82dc2`), re-audited after all 4 blocking findings and docstring cleanup from round 1.
+Verdict: **PASS** (Round 2 re-review)
 
-## Intent
+Reviewer: `@interrogator` (fresh-context cross-family audit against `HEAD` `da08f10`).
+Scope audited: `18` modified production/doc files and `3` untracked files (`backend/tests/test_variable_editor.py`, `frontend/src/components/VariableEditor.tsx`, `frontend/tests/VariableEditor.test.tsx`).
 
-Slice 2.2 replaces the 15-row read-only dataset preview with a full scrollable editable spreadsheet grid backed by `PATCH /api/datasets/{id}/cells`.
-It must handle up to 5000 windowed rows (under 150 ms reactive recomputation on a 500-row CSV), preserve `data-raw-data-cell="true"` privacy masking on `Ctrl/Cmd+Click`, keep backend and frontend state consistent across edits and dataset switches, and preserve all Milestone 1 and Slice 2.1 tests.
-
-## Round 2 verification of all 4 round-1 blocking findings
-
-1. **Out-of-order concurrent cell edits: RESOLVED (proven).**
-   `frontend/src/store/workspaceStore.ts:134-157,398-475` replaces concurrent `PATCH` dispatch with a strict per-dataset FIFO `cellEditQueue` (`activeCellEditController`, `pendingCellEditCount`, `cellEditDatasetGen`), cancelled cleanly by `cancelInFlightAnalyses()` and `resetForTests()`.
-   `frontend/tests/SpreadsheetGrid.test.tsx:312-405` proves rapid same-row edits dispatch sequentially in FIFO order and preserve both values and the latest column metadata.
-
-2. **Stale analysis selections after column kind flip: RESOLVED (proven).**
-   `frontend/src/store/workspaceStore.ts:79-118,430-437` adds `reconcileSelectionsForColumns` (sharing `pickGroupingCandidate` with `pickDefaultVariables`) invoked on every cell update so non-numeric columns are pruned from `descriptivesVariables` and `dependentVar`/`groupingVar` reconcile cleanly.
-   `frontend/tests/SpreadsheetGrid.test.tsx:407-486` proves editing a numeric cell to `"typo"` on a two-numeric-column dataset keeps Descriptives computing on `bonus` and moves `dependentVar` to `bonus`.
-
-3. **Virtualized keyboard navigation unmount: RESOLVED (proven).**
-   `frontend/src/components/EditableSpreadsheetGrid.tsx:160-192,224` tracks `containerRef` and calls `scrollRowIntoView` synchronously inside `commitActive` on `Enter`/`Tab` navigation.
-   `frontend/tests/SpreadsheetGrid.test.tsx:488-505` proves pressing `Enter` from row `16` to row `17` in a 500-row dataset scrolls the viewport and keeps `cell-input-17-exam_score` mounted.
-
-4. **`CellEdit.row_index` bool coercion and incomplete `updated_rows` on column kind flip: RESOLVED (proven).**
-   `backend/app/schemas/dataset.py:44` types `row_index: StrictInt = Field(ge=0)`, rejecting JSON booleans (`True`, `False`), floats, strings, and negative indices with HTTP `422`.
-   `backend/app/stats/datasets.py:325-335` includes in `updated_rows` every row index whose cell value or Python type changed during `_recompute_column`.
-   Probes and `backend/tests/test_spreadsheet_edit.py:208-254` verify both `bool` rejection (`422`) and full retype row sync (`{"0": {"code": 1, "val": 10}, "1": {"code": 2, "val": 20}}`).
-
-5. **Docstring cleanup: RESOLVED.**
-   Deleted the 2 pre-existing rotted docstrings in `backend/app/stats/datasets.py`; zero comments, docstrings, or suppressions exist in any new Slice 2.2 file.
-
-## Verification artifacts (independently re-run sequentially on final tree)
+## Verification artifacts (independently re-verified sequentially)
 
 | Gate | Command | Result |
 |---|---|---|
 | Backend lint | `cd backend && .venv/bin/ruff check app tests` | `PASS` (`All checks passed!`) |
-| Backend tests | `cd backend && .venv/bin/pytest -v -W error::ResourceWarning` | `PASS` (`158 passed, 1 warning in 26.90s`) |
+| Backend tests | `cd backend && .venv/bin/pytest -v -W error::ResourceWarning` | `PASS` (`164 passed, 1 warning in 11.87s`; pre-existing Starlette `httpx2` deprecation warning only, zero `ResourceWarning`) |
 | Frontend types | `cd frontend && npx tsc --noEmit` | `PASS` (exit `0`) |
-| Frontend tests | `cd frontend && npm test -- --run` | `PASS` (`12` files, `47` tests in `7.03s`) |
-| Frontend build | `cd frontend && npm run build` | `PASS` (`403.55 kB` bundle in `4.60s`) |
-| Live smoke (`8015`) | `uvicorn` on `127.0.0.1:8015` + 48-row `study_scores` + bool `row_index` 422 + retype sync + 500-row upload/`PATCH`/Descriptives | `PASS` (`bool_row_index_status=422`, `retype_updated_keys=["0","1"]`, `patch_ms=2.994`, `desc_ms=11.188`, `roundtrip_500_ms=29.162`, `rss_mib=128.5`) |
-| Hygiene | `bash verify-hygiene.sh .` | `PASS` (zero new suppressions or anti-cheating markers) |
+| Frontend tests | `cd frontend && npm test -- --run` | `PASS` (`13` files, `53` tests in `3.58s`) |
+| Frontend build | `cd frontend && npm run build` | `PASS` (`dist/assets/index-CPPPIgK2.js 416.84 kB`, `1.15s`) |
+| Live smoke (`5173` proxy + `8015`) | Non-destructive uploaded CSV (`dose` with `0.00001`/`0.00002`, `score (mg/dL)` -> `post_score`), `\x7f` and whitespace-duplicate `422` checks, Descriptives + t-Test subprocess syntax parity, `study_scores` read-only check | `PASS` (`del_status=422`, `ws_dup_status=422`, `rename_ms=0.046`, `sci_ms=0.028`, `desc_ms=0.915`, `ttest_ms=2.074`, `rss_mib=128.7`, `study_scores` untouched) |
+| Hygiene | `bash verify-hygiene.sh .` | `PASS` (`HYGIENE GATE: PASS`) |
+| Comment audit | Diff + `3` untracked files | `PASS` (`0` newly introduced comments, docstrings, or suppressions; `0` rotted comments) |
 
-## Blast radius summary
+## Round 1 blocking findings - verified resolved
 
-- **The one safety fact it depends on:** Inline cell editing preserves `data-raw-data-cell="true"` privacy masking, keeps 500-row edit roundtrips under 150 ms, maintains strict FIFO backend-to-frontend row/column/selection sync, and preserves all Milestone 1 and Slice 2.1 behavior.
-- **Status:** **Proven at Step 4 and Step 5** across all 158 backend tests (`-W error::ResourceWarning`), all 47 frontend tests, targeted backend probes, and live port-8015 smoke (`29.162 ms` 500-row roundtrip, `128.5 MiB` RSS).
-- **Non-blocking note for commit wrap-up:** Flip `docs/FEATURE_MAP.md:62` status from `IMPLEMENTED (VERIFYING)` to `VERIFIED` (`158/158` pytest, `47/47` vitest) before the atomic commit.
+1. **Atomic `VariableEditor` close and column-switch safety (`frontend/src/store/workspaceStore.ts:575-588`, `frontend/src/components/VariableEditor.tsx:117-123`):** `updateVariableMetadata` closes `editingVariableColumn` atomically inside `set(...)` only when `state.editingVariableColumn === prevName` and gates `variableError` writes on `state.editingVariableColumn === columnName`, while `VariableEditor.tsx` no longer invokes `onClose()` in its post-`await` continuation.
+   Verified by re-running the Round 1 bug-proof probes (`F1a` stayed on `study_method`, `F1b` closed atomically without remounting an unlocked editor) and the new Vitest regression test (`frontend/tests/VariableEditor.test.tsx:679-789`).
+2. **Independent t-Test Levene's table variable label (`frontend/src/components/ResultsPane.tsx:378-384`):** The Levene's table `Variable` cell now renders `formatVariableDisplay(analysis.dependent_var, columns)` with a raw-name `title` tooltip matching `DescriptivesPane.tsx:260-262`.
+   Verified by re-running probe `F2` and `frontend/tests/VariableEditor.test.tsx`.
+3. **Unified numeric `value_labels` resolution across scientific notation (`frontend/src/types/api.ts:32-121`, `frontend/src/components/VariableEditor.tsx:37-46,74-78`, `frontend/src/components/BoxplotSVG.tsx:227-228`, `frontend/src/components/DescriptivesPane.tsx:255-272,360-381,435`, `frontend/src/components/ResultsPane.tsx:482-489,543-552,576`):** `normalizeLevelKey` and `lookupValueLabel` (with `Object.hasOwn` guards and finite numeric equality normalizing `-0` to `0`) are shared across the grid, variable editor, tables, and boxplots.
+   Verified by re-running probe `F3` (`0.00001` with `value_labels["1e-05"]` now renders `"Micro-dose"`), the new Vitest test (`frontend/tests/VariableEditor.test.tsx:791-859`), and the live `5173`/`8015` scientific-notation smoke check.
+
+## Round 1 non-blocking observations - verified resolved
+
+- `backend/app/schemas/dataset.py:18`: `_validate_clean_text` now rejects ASCII `DEL` (`ord(ch) == 127`) alongside `< 32` (`422` verified in pytest and live smoke).
+- `backend/app/schemas/dataset.py:141-152`: `_validate_value_labels` now tracks `seen_keys` and rejects whitespace-colliding duplicate keys (`{"1": "Control", " 1 ": "Treatment"}`) with HTTP `422` (verified in pytest and live smoke).
+- Both Slice 2.3 systemic patterns in `handoff/GARDENING_QUEUE.md` are marked `WEEDED`.
+
+## Non-blocking wrap-up note
+
+- Flip `docs/FEATURE_MAP.md:63` (`M2 - Slice 2.3`) from `IMPLEMENTED (VERIFYING)` to `VERIFIED` and re-run `verify-hygiene.sh .` before creating the atomic Slice 2.3 local commit.

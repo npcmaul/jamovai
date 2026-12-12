@@ -5,24 +5,27 @@ import {
   fetchDevSettings,
   fetchDevStatus,
   patchDatasetCells,
+  patchDatasetVariable,
   runDescriptives,
   runIndependentTTest,
   updateDevSettings,
   uploadDatasetCsv,
 } from "../api/client";
-import type {
-  AnalysisId,
-  ColumnInfo,
-  DatasetSummary,
-  DescriptivesOptions,
-  DescriptivesResponse,
-  DevSettingsResponse,
-  DevStatusResponse,
-  IndependentTTestOptions,
-  IndependentTTestResponse,
-  PreviewCell,
-  PreviewRow,
-  SettingsUpdateRequest,
+import {
+  isNumericOutcomeColumn,
+  type AnalysisId,
+  type ColumnInfo,
+  type DatasetSummary,
+  type DescriptivesOptions,
+  type DescriptivesResponse,
+  type DevSettingsResponse,
+  type DevStatusResponse,
+  type IndependentTTestOptions,
+  type IndependentTTestResponse,
+  type PreviewCell,
+  type PreviewRow,
+  type SettingsUpdateRequest,
+  type VariableUpdateRequest,
 } from "../types/api";
 
 export const DEFAULT_TTEST_OPTIONS: IndependentTTestOptions = {
@@ -51,7 +54,7 @@ const DEFAULT_DESCRIPTIVES_VARIABLE_LIMIT = 6;
 
 function pickDefaultDescriptivesVariables(columns: ColumnInfo[]): string[] {
   return columns
-    .filter((col) => col.kind === "numeric")
+    .filter(isNumericOutcomeColumn)
     .slice(0, DEFAULT_DESCRIPTIVES_VARIABLE_LIMIT)
     .map((col) => col.name);
 }
@@ -71,7 +74,7 @@ function pickDefaultVariables(columns: ColumnInfo[]): {
   dependentVar: string;
   groupingVar: string;
 } {
-  const numericCol = columns.find((col) => col.kind === "numeric");
+  const numericCol = columns.find(isNumericOutcomeColumn);
   const dependentVar = numericCol?.name ?? "";
   return { dependentVar, groupingVar: pickGroupingCandidate(columns, dependentVar) };
 }
@@ -91,7 +94,7 @@ function reconcileSelectionsForColumns(
   descriptivesSplitBy: string;
 } {
   const colByName = new Map(columns.map((col) => [col.name, col]));
-  const numericCols = columns.filter((col) => col.kind === "numeric");
+  const numericCols = columns.filter(isNumericOutcomeColumn);
   const numericNames = new Set(numericCols.map((col) => col.name));
 
   const descriptivesVariables = state.descriptivesVariables.filter((name) =>
@@ -131,10 +134,11 @@ let activeDatasetController: AbortController | null = null;
 let datasetRequestSeq = 0;
 let activeDescriptivesController: AbortController | null = null;
 let descriptivesRequestSeq = 0;
-let activeCellEditController: AbortController | null = null;
-let cellEditQueue: Promise<void> = Promise.resolve();
-let pendingCellEditCount = 0;
-let cellEditDatasetGen = 0;
+let activeDatasetMutationController: AbortController | null = null;
+let datasetMutationQueue: Promise<void> = Promise.resolve();
+let pendingCellMutationCount = 0;
+let pendingVariableMutationCount = 0;
+let datasetMutationGen = 0;
 
 function cancelInFlightAnalyses(): void {
   if (activeAnalyzeController) {
@@ -145,15 +149,61 @@ function cancelInFlightAnalyses(): void {
     activeDescriptivesController.abort();
     activeDescriptivesController = null;
   }
-  if (activeCellEditController) {
-    activeCellEditController.abort();
-    activeCellEditController = null;
+  if (activeDatasetMutationController) {
+    activeDatasetMutationController.abort();
+    activeDatasetMutationController = null;
   }
   analyzeRequestSeq += 1;
   descriptivesRequestSeq += 1;
-  cellEditDatasetGen += 1;
-  pendingCellEditCount = 0;
-  cellEditQueue = Promise.resolve();
+  datasetMutationGen += 1;
+  pendingCellMutationCount = 0;
+  pendingVariableMutationCount = 0;
+  datasetMutationQueue = Promise.resolve();
+}
+
+async function runInDatasetMutationQueue(
+  datasetId: string,
+  execute: (signal: AbortSignal, isCurrent: () => boolean) => Promise<boolean>,
+  onError: (message: string) => void,
+  fallbackError: string,
+  onFinally: (isCurrent: () => boolean) => void,
+): Promise<boolean> {
+  const mutationGen = datasetMutationGen;
+  const isCurrent = () =>
+    mutationGen === datasetMutationGen && useWorkspaceStore.getState().activeDatasetId === datasetId;
+
+  const runStep = async (): Promise<boolean> => {
+    if (!isCurrent()) {
+      return false;
+    }
+    const controller = new AbortController();
+    activeDatasetMutationController = controller;
+    try {
+      return await execute(controller.signal, isCurrent);
+    } catch (error) {
+      if (isAbortError(error) || !isCurrent()) {
+        return false;
+      }
+      onError(error instanceof Error ? error.message : fallbackError);
+      return false;
+    } finally {
+      if (activeDatasetMutationController === controller) {
+        activeDatasetMutationController = null;
+      }
+      onFinally(isCurrent);
+    }
+  };
+
+  const queued = datasetMutationQueue.then(runStep, runStep);
+  datasetMutationQueue = queued.then(
+    () => undefined,
+    () => undefined,
+  );
+  const applied = await queued;
+  if (applied && isCurrent()) {
+    await useWorkspaceStore.getState().runActiveAnalysis();
+  }
+  return applied;
 }
 
 export interface WorkspaceState {
@@ -165,6 +215,9 @@ export interface WorkspaceState {
   uploadError: string | null;
   isSavingCell: boolean;
   editError: string | null;
+  editingVariableColumn: string | null;
+  isSavingVariable: boolean;
+  variableError: string | null;
 
   dependentVar: string;
   groupingVar: string;
@@ -196,6 +249,12 @@ export interface WorkspaceState {
   clearDataset: () => void;
   uploadCsv: (file: File) => Promise<void>;
   editDatasetCell: (rowIndex: number, column: string, value: PreviewCell) => Promise<boolean>;
+  openVariableEditor: (columnName: string) => void;
+  closeVariableEditor: () => void;
+  updateVariableMetadata: (
+    columnName: string,
+    update: VariableUpdateRequest,
+  ) => Promise<boolean>;
   setDependentVar: (column: string) => void;
   setGroupingVar: (column: string) => void;
   toggleOption: (key: keyof IndependentTTestOptions) => void;
@@ -224,6 +283,9 @@ const initialDataState = {
   uploadError: null as string | null,
   isSavingCell: false,
   editError: null as string | null,
+  editingVariableColumn: null as string | null,
+  isSavingVariable: false,
+  variableError: null as string | null,
   dependentVar: "",
   groupingVar: "",
   options: { ...DEFAULT_TTEST_OPTIONS },
@@ -296,6 +358,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       uploadError: null,
       isSavingCell: false,
       editError: null,
+      editingVariableColumn: null,
+      isSavingVariable: false,
+      variableError: null,
     });
   },
 
@@ -317,6 +382,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       uploadError: null,
       isSavingCell: false,
       editError: null,
+      editingVariableColumn: null,
+      isSavingVariable: false,
+      variableError: null,
       result: null,
       isAnalyzing: false,
       analyzeError: null,
@@ -386,6 +454,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         descriptivesError: null,
         isSavingCell: false,
         editError: null,
+        editingVariableColumn: null,
+        isSavingVariable: false,
+        variableError: null,
         isLoadingDataset: false,
       }));
       await get().runActiveAnalysis();
@@ -400,23 +471,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!datasetId) {
       return false;
     }
-    const datasetGen = cellEditDatasetGen;
-    pendingCellEditCount += 1;
+    pendingCellMutationCount += 1;
     set({ isSavingCell: true, editError: null });
 
-    const runPatch = async (): Promise<boolean> => {
-      if (datasetGen !== cellEditDatasetGen || get().activeDatasetId !== datasetId) {
-        return false;
-      }
-      const controller = new AbortController();
-      activeCellEditController = controller;
-      try {
+    return runInDatasetMutationQueue(
+      datasetId,
+      async (signal, isCurrent) => {
         const response = await patchDatasetCells(
           datasetId,
           [{ row_index: rowIndex, column, value }],
-          controller.signal,
+          signal,
         );
-        if (datasetGen !== cellEditDatasetGen || get().activeDatasetId !== datasetId) {
+        if (!isCurrent()) {
           return false;
         }
         set((state) => {
@@ -442,36 +508,94 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           };
         });
         return true;
-      } catch (error) {
-        if (isAbortError(error) || datasetGen !== cellEditDatasetGen) {
-          return false;
-        }
-        const message = error instanceof Error ? error.message : "Failed to update cell.";
-        set({ editError: message });
-        return false;
-      } finally {
-        if (activeCellEditController === controller) {
-          activeCellEditController = null;
-        }
-        if (datasetGen === cellEditDatasetGen) {
-          pendingCellEditCount = Math.max(0, pendingCellEditCount - 1);
-          if (pendingCellEditCount === 0) {
+      },
+      (message) => set({ editError: message }),
+      "Failed to update cell.",
+      (isCurrent) => {
+        if (isCurrent()) {
+          pendingCellMutationCount = Math.max(0, pendingCellMutationCount - 1);
+          if (pendingCellMutationCount === 0) {
             set({ isSavingCell: false });
           }
         }
-      }
-    };
-
-    const patchPromise = cellEditQueue.then(runPatch, runPatch);
-    cellEditQueue = patchPromise.then(
-      () => undefined,
-      () => undefined,
+      },
     );
-    const applied = await patchPromise;
-    if (applied && datasetGen === cellEditDatasetGen && get().activeDatasetId === datasetId) {
-      await get().runActiveAnalysis();
+  },
+
+  openVariableEditor: (columnName: string) =>
+    set({ editingVariableColumn: columnName, variableError: null }),
+
+  closeVariableEditor: () => set({ editingVariableColumn: null, variableError: null }),
+
+  updateVariableMetadata: async (columnName: string, update: VariableUpdateRequest) => {
+    const datasetId = get().activeDatasetId;
+    if (!datasetId) {
+      return false;
     }
-    return applied;
+    pendingVariableMutationCount += 1;
+    set({ isSavingVariable: true, variableError: null });
+
+    return runInDatasetMutationQueue(
+      datasetId,
+      async (signal, isCurrent) => {
+        const response = await patchDatasetVariable(datasetId, columnName, update, signal);
+        if (!isCurrent()) {
+          return false;
+        }
+        set((state) => {
+          const prevName = response.previous_name;
+          const nextName = response.updated_column.name;
+          const renamedRows =
+            prevName === nextName
+              ? state.previewRows
+              : state.previewRows.map((row) => {
+                  const nextRow: PreviewRow = {};
+                  for (const [key, val] of Object.entries(row)) {
+                    nextRow[key === prevName ? nextName : key] = val;
+                  }
+                  return nextRow;
+                });
+          const renamedState = {
+            dependentVar: state.dependentVar === prevName ? nextName : state.dependentVar,
+            groupingVar: state.groupingVar === prevName ? nextName : state.groupingVar,
+            descriptivesVariables: state.descriptivesVariables.map((name) =>
+              name === prevName ? nextName : name,
+            ),
+            descriptivesSplitBy:
+              state.descriptivesSplitBy === prevName ? nextName : state.descriptivesSplitBy,
+          };
+          const reconciled = reconcileSelectionsForColumns(response.dataset.columns, renamedState);
+          return {
+            previewRows: renamedRows,
+            columns: response.dataset.columns,
+            datasets: state.datasets.map((ds) =>
+              ds.id === response.dataset.id ? response.dataset : ds,
+            ),
+            ...reconciled,
+            editingVariableColumn:
+              state.editingVariableColumn === prevName ? null : state.editingVariableColumn,
+            result: state.activeAnalysis === "descriptives" ? null : state.result,
+            descriptivesResult:
+              state.activeAnalysis === "independent_ttest" ? null : state.descriptivesResult,
+            variableError: null,
+          };
+        });
+        return true;
+      },
+      (message) =>
+        set((state) =>
+          state.editingVariableColumn === columnName ? { variableError: message } : {},
+        ),
+      "Failed to update variable.",
+      (isCurrent) => {
+        if (isCurrent()) {
+          pendingVariableMutationCount = Math.max(0, pendingVariableMutationCount - 1);
+          if (pendingVariableMutationCount === 0) {
+            set({ isSavingVariable: false });
+          }
+        }
+      },
+    );
   },
 
   setDependentVar: (column: string) => {
@@ -497,6 +621,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   runAnalysis: async () => {
     const { activeDatasetId, dependentVar, groupingVar, options } = get();
     if (!activeDatasetId || !dependentVar || !groupingVar) {
+      if (activeAnalyzeController) {
+        activeAnalyzeController.abort();
+        activeAnalyzeController = null;
+      }
+      analyzeRequestSeq += 1;
       set({
         result: null,
         isAnalyzing: false,
@@ -705,9 +834,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     cancelInFlightAnalyses();
     analyzeRequestSeq = 0;
     descriptivesRequestSeq = 0;
-    cellEditDatasetGen = 0;
-    pendingCellEditCount = 0;
-    cellEditQueue = Promise.resolve();
+    datasetMutationGen = 0;
+    pendingCellMutationCount = 0;
+    pendingVariableMutationCount = 0;
+    datasetMutationQueue = Promise.resolve();
     set({
       ...initialDataState,
       options: { ...DEFAULT_TTEST_OPTIONS },

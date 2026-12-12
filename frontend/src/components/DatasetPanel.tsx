@@ -1,7 +1,9 @@
 import { Maximize2, Minimize2, Upload } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
 import { useWorkspaceStore } from "../store/workspaceStore";
+import { getMeasureBadge } from "../types/api";
 import { EditableSpreadsheetGrid } from "./EditableSpreadsheetGrid";
+import { VariableEditor } from "./VariableEditor";
 
 export function DatasetPanel() {
   const datasets = useWorkspaceStore((s) => s.datasets);
@@ -12,13 +14,20 @@ export function DatasetPanel() {
   const uploadError = useWorkspaceStore((s) => s.uploadError);
   const isSavingCell = useWorkspaceStore((s) => s.isSavingCell);
   const editError = useWorkspaceStore((s) => s.editError);
+  const editingVariableColumn = useWorkspaceStore((s) => s.editingVariableColumn);
+  const isSavingVariable = useWorkspaceStore((s) => s.isSavingVariable);
+  const variableError = useWorkspaceStore((s) => s.variableError);
   const selectDataset = useWorkspaceStore((s) => s.selectDataset);
   const clearDataset = useWorkspaceStore((s) => s.clearDataset);
   const uploadCsv = useWorkspaceStore((s) => s.uploadCsv);
   const editDatasetCell = useWorkspaceStore((s) => s.editDatasetCell);
+  const openVariableEditor = useWorkspaceStore((s) => s.openVariableEditor);
+  const closeVariableEditor = useWorkspaceStore((s) => s.closeVariableEditor);
+  const updateVariableMetadata = useWorkspaceStore((s) => s.updateVariableMetadata);
   const [expanded, setExpanded] = useState(false);
 
   const activeDataset = datasets.find((ds) => ds.id === activeDatasetId) ?? null;
+  const editingColumn = columns.find((col) => col.name === editingVariableColumn) ?? null;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -161,32 +170,57 @@ export function DatasetPanel() {
 
         {columns.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {columns.map((col) => (
-              <span
-                key={col.name}
-                style={{
-                  backgroundColor: "var(--bg-subtle)",
-                  borderColor: "var(--border-hairline)",
-                  color: "var(--ink-secondary)",
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px]"
-              >
-                <span style={{ color: "var(--ink-primary)" }} className="font-medium">
-                  {col.name}
-                </span>
-                <span
-                  style={{
-                    backgroundColor: "var(--bg-surface)",
-                    borderColor: "var(--border-hairline)",
-                    color: "var(--ink-muted)",
+            {columns.map((col) => {
+              const isSelected = editingVariableColumn === col.name;
+              const badge = getMeasureBadge(col);
+              return (
+                <button
+                  key={col.name}
+                  type="button"
+                  data-testid={`variable-chip-${col.name}`}
+                  title={col.label ?? `Edit ${col.name}`}
+                  onClick={(event) => {
+                    if (!event.ctrlKey && !event.metaKey) {
+                      openVariableEditor(col.name);
+                    }
                   }}
-                  className="rounded border px-1 text-[10px] font-medium"
+                  style={{
+                    backgroundColor: isSelected ? "var(--accent-soft)" : "var(--bg-subtle)",
+                    borderColor: isSelected ? "var(--accent)" : "var(--border-hairline)",
+                    color: isSelected ? "var(--accent-soft-ink)" : "var(--ink-secondary)",
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] transition hover:opacity-85"
                 >
-                  {col.kind === "numeric" ? "num" : `cat:${col.unique_count}`}
-                </span>
-              </span>
-            ))}
+                  <span style={{ color: "var(--ink-primary)" }} className="font-medium">
+                    {col.name}
+                  </span>
+                  <span
+                    style={{
+                      backgroundColor: "var(--bg-surface)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--ink-muted)",
+                    }}
+                    className="rounded border px-1 text-[10px] font-medium"
+                  >
+                    {col.kind === "numeric" ? badge : `${badge}:${col.unique_count}`}
+                  </span>
+                </button>
+              );
+            })}
           </div>
+        )}
+
+        {editingColumn && (
+          <VariableEditor
+            key={`${activeDatasetId ?? ""}:${editingColumn.name}:${editingColumn.kind}`}
+            column={editingColumn}
+            columns={columns}
+            rows={previewRows}
+            isSaving={isSavingVariable}
+            error={variableError}
+            onSave={updateVariableMetadata}
+            onClose={closeVariableEditor}
+          />
         )}
 
         <EditableSpreadsheetGrid
@@ -197,6 +231,8 @@ export function DatasetPanel() {
           isLoading={isLoadingDataset}
           isSaving={isSavingCell}
           expanded={expanded}
+          activeVariableColumn={editingVariableColumn}
+          onSelectVariable={openVariableEditor}
           onCommitCell={editDatasetCell}
         />
       </div>

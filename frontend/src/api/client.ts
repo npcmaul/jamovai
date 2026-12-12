@@ -11,6 +11,8 @@ import type {
   IndependentTTestResponse,
   SettingsResponse,
   SettingsUpdateRequest,
+  VariableUpdateRequest,
+  VariableUpdateResponse,
 } from "../types/api";
 
 export class ApiError extends Error {
@@ -80,6 +82,24 @@ export async function patchDatasetCells(
     signal,
   });
   return parseResponse<DatasetCellUpdateResponse>(response);
+}
+
+export async function patchDatasetVariable(
+  datasetId: string,
+  columnName: string,
+  update: VariableUpdateRequest,
+  signal?: AbortSignal,
+): Promise<VariableUpdateResponse> {
+  const response = await fetch(
+    `/api/datasets/${encodeURIComponent(datasetId)}/variables/${encodeURIComponent(columnName)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(update),
+      signal,
+    },
+  );
+  return parseResponse<VariableUpdateResponse>(response);
 }
 
 export async function uploadDatasetCsv(file: File): Promise<DatasetPreviewResponse> {

@@ -8,6 +8,9 @@ from app.schemas.dataset import (
     DatasetListResponse,
     DatasetPreviewResponse,
     DatasetSummary,
+    MeasureType,
+    VariableUpdateRequest,
+    VariableUpdateResponse,
 )
 from app.schemas.descriptives import (
     DescriptivesAnalysisMetadata,
@@ -89,6 +92,7 @@ __all__ = [
     "LocalLLMSettingsPublic",
     "LocalLLMSettingsUpdate",
     "LeveneResult",
+    "MeasureType",
     "SettingsResponse",
     "SettingsUpdateRequest",
     "ShapiroGroupResult",
@@ -96,4 +100,6 @@ __all__ = [
     "TTSSettingsPublic",
     "TTSSettingsUpdate",
     "TTestRow",
+    "VariableUpdateRequest",
+    "VariableUpdateResponse",
 ]

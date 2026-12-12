@@ -16,6 +16,8 @@ from app.schemas.dataset import (
     DatasetCellUpdateResponse,
     DatasetListResponse,
     DatasetPreviewResponse,
+    VariableUpdateRequest,
+    VariableUpdateResponse,
 )
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.settings import (
@@ -97,6 +99,23 @@ def create_app(
     ) -> DatasetCellUpdateResponse:
         try:
             updated = registry.update_cells(dataset_id, payload.edits)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+        return updated
+
+    @app.patch(
+        "/api/datasets/{dataset_id}/variables/{column_name:path}",
+        response_model=VariableUpdateResponse,
+    )
+    def update_dataset_variable(
+        dataset_id: str,
+        column_name: str,
+        payload: VariableUpdateRequest,
+    ) -> VariableUpdateResponse:
+        try:
+            updated = registry.update_variable(dataset_id, column_name, payload)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if updated is None:

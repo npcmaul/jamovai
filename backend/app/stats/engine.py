@@ -30,7 +30,7 @@ from app.stats.primitives import (
     compute_group_descriptives,
     to_finite_float,
 )
-from app.stats.syntax import generate_independent_ttest_syntax
+from app.stats.syntax import build_syntax_metadata, generate_independent_ttest_syntax
 
 
 class StatsEngine(Protocol):
@@ -66,13 +66,22 @@ class SciPyStatsEngine:
     ) -> IndependentTTestResponse:
         start = time.perf_counter()
 
-        col_names = {col.name for col in dataset.summary.columns}
-        if request.dependent_var not in col_names:
+        columns = {col.name: col for col in dataset.summary.columns}
+        dep_col = columns.get(request.dependent_var)
+        if dep_col is None:
             raise ValueError(f"Dependent variable '{request.dependent_var}' not found in dataset.")
-        if request.grouping_var not in col_names:
+        grouping_col = columns.get(request.grouping_var)
+        if grouping_col is None:
             raise ValueError(f"Grouping variable '{request.grouping_var}' not found in dataset.")
         if request.dependent_var == request.grouping_var:
             raise ValueError("Dependent variable and grouping variable must be different columns.")
+        if dep_col.kind != "numeric":
+            raise ValueError(f"Dependent variable '{request.dependent_var}' is not numeric.")
+        if dep_col.measure_type == "nominal":
+            raise ValueError(
+                f"Nominal variable '{request.dependent_var}' "
+                "cannot be analyzed as a numeric outcome."
+            )
 
         grouped: dict[str, list[float]] = {}
         n_total = len(dataset.rows)
@@ -266,17 +275,21 @@ class SciPyStatsEngine:
                 compute_boxplot_group(descriptives[1], g2),
             ]
 
-        grouping_col = next(
-            (col for col in dataset.summary.columns if col.name == request.grouping_var),
-            None,
+        syntax_meta = build_syntax_metadata(
+            dataset,
+            [request.dependent_var, request.grouping_var],
         )
         python_syntax = generate_independent_ttest_syntax(
             dataset_name=dataset.summary.name,
             dependent_var=request.dependent_var,
             grouping_var=request.grouping_var,
-            grouping_is_numeric=grouping_col is not None and grouping_col.kind == "numeric",
+            grouping_is_numeric=grouping_col.kind == "numeric",
             group_order=ordered_names,
             options=request.options,
+            column_renames=syntax_meta.column_renames,
+            variable_labels=syntax_meta.variable_labels,
+            value_labels=syntax_meta.value_labels,
+            measure_types=syntax_meta.measure_types,
         )
 
         equal_variance_violated = levene_result.violated if levene_result is not None else None

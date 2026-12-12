@@ -2,7 +2,14 @@ import { AlertTriangle, CheckCircle2, Code2 } from "lucide-react";
 import { useState } from "react";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
-import type { DescriptivesOptions, DescriptivesRow } from "../types/api";
+import {
+  formatGroupDisplay,
+  formatVariableDisplay,
+  lookupValueLabel,
+  type ColumnInfo,
+  type DescriptivesOptions,
+  type DescriptivesRow,
+} from "../types/api";
 import { BoxplotSVG } from "./BoxplotSVG";
 import { formatNum, formatPValue } from "./ResultsPane";
 import { SyntaxDrawer } from "./SyntaxDrawer";
@@ -72,12 +79,21 @@ const STAT_COLUMNS: StatColumn[] = [
   { explainKey: "iqr", header: "IQR", title: "IQR", option: "iqr", digits: 2, read: (r) => r.iqr },
 ];
 
-function rowScope(row: DescriptivesRow): string {
-  return row.group === null ? row.variable : `${row.variable} (${row.group})`;
+function rowScope(
+  row: DescriptivesRow,
+  columns: ColumnInfo[],
+  splitCol?: ColumnInfo,
+): string {
+  const varName = formatVariableDisplay(row.variable, columns);
+  if (row.group === null) {
+    return varName;
+  }
+  return `${varName} (${formatGroupDisplay(row.group, splitCol)})`;
 }
 
 export function DescriptivesPane() {
   const result = useWorkspaceStore((s) => s.descriptivesResult);
+  const columns = useWorkspaceStore((s) => s.columns);
   const isDescribing = useWorkspaceStore((s) => s.isDescribing);
   const descriptivesError = useWorkspaceStore((s) => s.descriptivesError);
   const activeTarget = useExplainStore((s) => s.activeTarget);
@@ -132,6 +148,8 @@ export function DescriptivesPane() {
   }
 
   const { analysis, rows, boxplots, python_syntax } = result;
+  const colByName = new Map(columns.map((col) => [col.name, col]));
+  const splitCol = analysis.split_by ? colByName.get(analysis.split_by) : undefined;
   const hasSplit = analysis.split_by !== null;
   const visibleColumns = STAT_COLUMNS.filter(
     (col) => col.option === null || analysis.options[col.option],
@@ -160,14 +178,14 @@ export function DescriptivesPane() {
           <p style={{ color: "var(--ink-muted)" }} className="mt-0.5 text-xs">
             Variables:{" "}
             <span style={{ color: "var(--ink-primary)" }} className="font-medium">
-              {analysis.variables.join(", ")}
+              {analysis.variables.map((v) => formatVariableDisplay(v, columns)).join(", ")}
             </span>
             {hasSplit && (
               <>
                 {" "}
                 split by{" "}
                 <span style={{ color: "var(--ink-primary)" }} className="font-medium">
-                  {analysis.split_by}
+                  {formatVariableDisplay(analysis.split_by!, columns)}
                 </span>
               </>
             )}{" "}
@@ -211,7 +229,7 @@ export function DescriptivesPane() {
             <thead>
               <tr>
                 <th>Variable</th>
-                {hasSplit && <th>{analysis.split_by}</th>}
+                {hasSplit && <th>{formatVariableDisplay(analysis.split_by!, columns)}</th>}
                 {visibleColumns.map((col) => {
                   const id = `descriptives.stat.${col.explainKey}`;
                   const label = `${col.title} column`;
@@ -231,36 +249,55 @@ export function DescriptivesPane() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={`${row.variable}::${row.group ?? ""}`}>
-                  <td>{row.variable}</td>
-                  {hasSplit && <td>{row.group}</td>}
-                  {visibleColumns.map((col) => {
-                    const id = `descriptives.stat.${col.explainKey}`;
-                    const label = `${col.title} of ${rowScope(row)}`;
-                    const value = col.read(row);
-                    const explainValue =
-                      value !== null &&
-                      (col.explainKey === "n" || col.explainKey === "missing" || row.n >= 2)
-                        ? String(value)
-                        : undefined;
-                    return (
+              {rows.map((row) => {
+                const varCol = colByName.get(row.variable);
+                const scope = rowScope(row, columns, splitCol);
+                const groupMappedLabel = row.group
+                  ? lookupValueLabel(row.group, splitCol?.value_labels, splitCol?.kind === "numeric")
+                  : null;
+                return (
+                  <tr key={`${row.variable}::${row.group ?? ""}`}>
+                    <td title={varCol?.label ? `${row.variable}: ${varCol.label}` : undefined}>
+                      {formatVariableDisplay(row.variable, columns)}
+                    </td>
+                    {hasSplit && (
                       <td
-                        key={col.explainKey}
-                        data-explain-id={id}
-                        data-explain-kind="table_cell"
-                        data-explain-label={label}
-                        data-explain-parent="Descriptives Table"
-                        data-explain-variable={row.variable}
-                        data-explain-value={explainValue}
-                        data-explain-active={isActive(id, label)}
+                        title={
+                          row.group && groupMappedLabel
+                            ? `${row.group}: ${groupMappedLabel}`
+                            : undefined
+                        }
                       >
-                        {value === null ? "—" : formatNum(value, col.digits)}
+                        {row.group === null ? null : formatGroupDisplay(row.group, splitCol)}
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                    )}
+                    {visibleColumns.map((col) => {
+                      const id = `descriptives.stat.${col.explainKey}`;
+                      const label = `${col.title} of ${scope}`;
+                      const value = col.read(row);
+                      const explainValue =
+                        value !== null &&
+                        (col.explainKey === "n" || col.explainKey === "missing" || row.n >= 2)
+                          ? String(value)
+                          : undefined;
+                      return (
+                        <td
+                          key={col.explainKey}
+                          data-explain-id={id}
+                          data-explain-kind="table_cell"
+                          data-explain-label={label}
+                          data-explain-parent="Descriptives Table"
+                          data-explain-variable={row.variable}
+                          data-explain-value={explainValue}
+                          data-explain-active={isActive(id, label)}
+                        >
+                          {value === null ? "—" : formatNum(value, col.digits)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -308,7 +345,7 @@ export function DescriptivesPane() {
               <thead>
                 <tr>
                   <th>Variable</th>
-                  {hasSplit && <th>{analysis.split_by}</th>}
+                  {hasSplit && <th>{formatVariableDisplay(analysis.split_by!, columns)}</th>}
                   <th>N</th>
                   <th>W</th>
                   <th>p</th>
@@ -316,12 +353,33 @@ export function DescriptivesPane() {
               </thead>
               <tbody>
                 {rows.map((row) => {
-                  const wLabel = `Shapiro-Wilk W of ${rowScope(row)}`;
-                  const pLabel = `Shapiro-Wilk p of ${rowScope(row)}`;
+                  const scope = rowScope(row, columns, splitCol);
+                  const wLabel = `Shapiro-Wilk W of ${scope}`;
+                  const pLabel = `Shapiro-Wilk p of ${scope}`;
+                  const varCol = colByName.get(row.variable);
+                  const groupMappedLabel = row.group
+                    ? lookupValueLabel(
+                        row.group,
+                        splitCol?.value_labels,
+                        splitCol?.kind === "numeric",
+                      )
+                    : null;
                   return (
                     <tr key={`sw::${row.variable}::${row.group ?? ""}`}>
-                      <td>{row.variable}</td>
-                      {hasSplit && <td>{row.group}</td>}
+                      <td title={varCol?.label ? `${row.variable}: ${varCol.label}` : undefined}>
+                        {formatVariableDisplay(row.variable, columns)}
+                      </td>
+                      {hasSplit && (
+                        <td
+                          title={
+                            row.group && groupMappedLabel
+                              ? `${row.group}: ${groupMappedLabel}`
+                              : undefined
+                          }
+                        >
+                          {row.group === null ? null : formatGroupDisplay(row.group, splitCol)}
+                        </td>
+                      )}
                       <td>{row.n}</td>
                       <td
                         data-explain-id="descriptives.shapiro.w"
@@ -371,6 +429,10 @@ export function DescriptivesPane() {
                 .map((row) => ({ name: row.group ?? "All", sd: row.sd ?? 0 }))}
               dependentVar={plot.variable}
               groupingVar={analysis.split_by}
+              dependentLabel={colByName.get(plot.variable)?.label ?? undefined}
+              groupingLabel={splitCol?.label ?? undefined}
+              groupLabels={splitCol?.value_labels}
+              groupingIsNumeric={splitCol?.kind === "numeric"}
               varianceViolated={false}
               explainPrefix="descriptives"
             />

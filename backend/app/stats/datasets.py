@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -19,6 +19,9 @@ from app.schemas.dataset import (
     DatasetCellUpdateResponse,
     DatasetPreviewResponse,
     DatasetSummary,
+    MeasureType,
+    VariableUpdateRequest,
+    VariableUpdateResponse,
 )
 from app.stats.primitives import canonical_group_key
 
@@ -55,6 +58,7 @@ def _slugify_filename(filename: str) -> str:
 class DatasetRecord:
     summary: DatasetSummary
     rows: list[dict[str, str | float | int | None]]
+    source_columns: dict[str, str] = field(default_factory=dict)
 
     def preview(self, limit: int = 15) -> DatasetPreviewResponse:
         clamped = max(1, min(limit, MAX_PREVIEW_ROWS))
@@ -158,7 +162,11 @@ def parse_csv_bytes(
         row_count=len(typed_rows),
         columns=column_infos,
     )
-    return DatasetRecord(summary=summary, rows=typed_rows)
+    return DatasetRecord(
+        summary=summary,
+        rows=typed_rows,
+        source_columns={col: col for col in raw_headers},
+    )
 
 
 def _coerce_numeric_cell(raw_text: str) -> int | float | None:
@@ -194,9 +202,58 @@ def _cell_to_raw_text(value: str | float | int | None) -> str | None:
     return _normalize_cell(value)
 
 
+def _normalize_value_labels_for_column(
+    kind: Literal["numeric", "categorical"],
+    value_labels: dict[str, str],
+) -> dict[str, str]:
+    if kind != "numeric":
+        return dict(value_labels)
+    normalized: dict[str, str] = {}
+    for key, text in value_labels.items():
+        parsed = _parse_finite_float(key)
+        canon_key = canonical_group_key(parsed) if parsed is not None else key
+        if canon_key in normalized and normalized[canon_key] != text:
+            raise ValueError(f"Duplicate value label for level '{canon_key}'.")
+        normalized[canon_key] = text
+    return normalized
+
+
+def _resolve_recomputed_measure(
+    *,
+    kind: Literal["numeric", "categorical"],
+    prev_col: ColumnInfo | None,
+) -> MeasureType:
+    if prev_col is None:
+        return "continuous" if kind == "numeric" else "nominal"
+    if kind == "categorical":
+        return "ordinal" if prev_col.measure_type == "ordinal" else "nominal"
+    if prev_col.kind == "categorical" and prev_col.measure_type == "nominal":
+        return "continuous"
+    return prev_col.measure_type or "continuous"
+
+
+def _recompute_value_labels(
+    kind: Literal["numeric", "categorical"],
+    prev_col: ColumnInfo | None,
+) -> dict[str, str]:
+    if prev_col is None or not prev_col.value_labels:
+        return {}
+    if kind != "numeric":
+        return dict(prev_col.value_labels)
+    canonicalized: dict[str, str] = {}
+    for key, text in prev_col.value_labels.items():
+        parsed = _parse_finite_float(key)
+        canon_key = canonical_group_key(parsed) if parsed is not None else key
+        if canon_key not in canonicalized:
+            canonicalized[canon_key] = text
+    return canonicalized
+
+
 def _recompute_column(
     rows: list[dict[str, str | float | int | None]],
     col: str,
+    *,
+    prev_col: ColumnInfo | None = None,
 ) -> ColumnInfo:
     raw_texts = [_cell_to_raw_text(row.get(col)) for row in rows]
     non_missing = [text for text in raw_texts if text is not None]
@@ -218,6 +275,9 @@ def _recompute_column(
     return ColumnInfo(
         name=col,
         kind=kind,
+        measure_type=_resolve_recomputed_measure(kind=kind, prev_col=prev_col),
+        label=prev_col.label if prev_col is not None else None,
+        value_labels=_recompute_value_labels(kind, prev_col),
         unique_count=len(unique_vals),
         missing_count=missing_count,
     )
@@ -311,7 +371,7 @@ class DatasetRegistry:
             next_columns: list[ColumnInfo] = []
             for col in record.summary.columns:
                 if col.name in touched_columns:
-                    next_columns.append(_recompute_column(next_rows, col.name))
+                    next_columns.append(_recompute_column(next_rows, col.name, prev_col=col))
                 else:
                     next_columns.append(col)
 
@@ -321,7 +381,11 @@ class DatasetRegistry:
                 row_count=len(next_rows),
                 columns=next_columns,
             )
-            self._datasets[dataset_id] = DatasetRecord(summary=next_summary, rows=next_rows)
+            self._datasets[dataset_id] = DatasetRecord(
+                summary=next_summary,
+                rows=next_rows,
+                source_columns=dict(record.source_columns),
+            )
             changed_row_indices = set(touched_row_indices)
             for idx, (old_row, new_row) in enumerate(zip(record.rows, next_rows, strict=True)):
                 if idx in changed_row_indices:
@@ -338,5 +402,103 @@ class DatasetRegistry:
         return DatasetCellUpdateResponse(
             dataset=next_summary,
             updated_rows=updated_rows,
+            compute_ms=compute_ms,
+        )
+
+    def update_variable(
+        self,
+        dataset_id: str,
+        column_name: str,
+        update: VariableUpdateRequest,
+    ) -> VariableUpdateResponse | None:
+        start = time.perf_counter()
+        with self._lock:
+            record = self._datasets.get(dataset_id)
+            if record is None:
+                return None
+            if dataset_id in self._upload_lru:
+                self._upload_lru.move_to_end(dataset_id)
+
+            target_index = next(
+                (idx for idx, col in enumerate(record.summary.columns) if col.name == column_name),
+                None,
+            )
+            if target_index is None:
+                raise ValueError(f"Column '{column_name}' not found in dataset.")
+
+            current_col = record.summary.columns[target_index]
+            target_name = (
+                update.name
+                if "name" in update.model_fields_set and update.name is not None
+                else current_col.name
+            )
+            if target_name != column_name and any(
+                col.name == target_name for col in record.summary.columns
+            ):
+                raise ValueError(f"Variable name '{target_name}' already exists in dataset.")
+
+            default_measure: MeasureType = (
+                "continuous" if current_col.kind == "numeric" else "nominal"
+            )
+            target_measure: MeasureType = (
+                update.measure_type
+                if "measure_type" in update.model_fields_set and update.measure_type is not None
+                else (current_col.measure_type or default_measure)
+            )
+            if current_col.kind == "categorical" and target_measure == "continuous":
+                raise ValueError("Categorical columns cannot have a continuous measure type.")
+
+            target_label = (
+                update.label if "label" in update.model_fields_set else current_col.label
+            )
+            target_value_labels = (
+                _normalize_value_labels_for_column(current_col.kind, update.value_labels)
+                if "value_labels" in update.model_fields_set and update.value_labels is not None
+                else dict(current_col.value_labels)
+            )
+
+            updated_col = ColumnInfo(
+                name=target_name,
+                kind=current_col.kind,
+                measure_type=target_measure,
+                label=target_label,
+                value_labels=target_value_labels,
+                unique_count=current_col.unique_count,
+                missing_count=current_col.missing_count,
+            )
+
+            next_columns = list(record.summary.columns)
+            next_columns[target_index] = updated_col
+
+            if target_name != column_name:
+                next_rows = [
+                    {(target_name if k == column_name else k): v for k, v in row.items()}
+                    for row in record.rows
+                ]
+            else:
+                next_rows = [dict(row) for row in record.rows]
+
+            next_source_columns = dict(record.source_columns)
+            if target_name != column_name:
+                original_name = next_source_columns.pop(column_name, column_name)
+                next_source_columns[target_name] = original_name
+
+            next_summary = DatasetSummary(
+                id=record.summary.id,
+                name=record.summary.name,
+                row_count=len(next_rows),
+                columns=next_columns,
+            )
+            self._datasets[dataset_id] = DatasetRecord(
+                summary=next_summary,
+                rows=next_rows,
+                source_columns=next_source_columns,
+            )
+
+        compute_ms = round((time.perf_counter() - start) * 1000.0, 3)
+        return VariableUpdateResponse(
+            dataset=next_summary,
+            updated_column=updated_col,
+            previous_name=column_name,
             compute_ms=compute_ms,
         )

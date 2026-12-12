@@ -1,6 +1,6 @@
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
-import type { DescriptivesOptions } from "../types/api";
+import { isNumericOutcomeColumn, type DescriptivesOptions } from "../types/api";
 import { OptionCheckboxGroup } from "./OptionCheckboxGroup";
 
 interface CheckboxSpec {
@@ -100,7 +100,7 @@ export function DescriptivesOptionsPanel() {
   const toggleOption = useWorkspaceStore((s) => s.toggleDescriptivesOption);
   const activeExplainId = useExplainStore((s) => s.activeTarget?.id ?? null);
 
-  const numericColumns = columns.filter((col) => col.kind === "numeric");
+  const numericColumns = columns.filter(isNumericOutcomeColumn);
   const splitCandidates = columns.filter((col) => !variables.includes(col.name));
 
   const renderGroup = (
@@ -185,6 +185,7 @@ export function DescriptivesOptionsPanel() {
               numericColumns.map((col) => (
                 <label
                   key={col.name}
+                  title={col.label ?? undefined}
                   className={`flex items-center gap-2.5 rounded-lg px-2 py-1 text-xs ${
                     col.name === splitBy ? "cursor-not-allowed opacity-50" : "cursor-pointer"
                   }`}
@@ -199,6 +200,11 @@ export function DescriptivesOptionsPanel() {
                   />
                   <span style={{ color: "var(--ink-primary)" }} className="font-medium">
                     {col.name}
+                    {col.label && (
+                      <span style={{ color: "var(--ink-muted)" }} className="ml-1 font-normal">
+                        ({col.label})
+                      </span>
+                    )}
                   </span>
                 </label>
               ))
@@ -236,7 +242,8 @@ export function DescriptivesOptionsPanel() {
               <option value="">None (all rows together)</option>
               {splitCandidates.map((col) => (
                 <option key={col.name} value={col.name}>
-                  {col.name} ({col.unique_count} levels)
+                  {col.name}
+                  {col.label ? ` — ${col.label}` : ""} ({col.unique_count} levels)
                 </option>
               ))}
             </select>

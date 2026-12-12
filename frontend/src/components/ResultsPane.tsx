@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, Code2 } from "lucide-react";
 import { useState } from "react";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
+import { formatGroupDisplay, formatVariableDisplay, lookupValueLabel } from "../types/api";
 import { BoxplotSVG } from "./BoxplotSVG";
 import { SyntaxDrawer } from "./SyntaxDrawer";
 
@@ -18,6 +19,7 @@ export function formatNum(value: number, digits = 3): string {
 
 export function ResultsPane() {
   const result = useWorkspaceStore((s) => s.result);
+  const columns = useWorkspaceStore((s) => s.columns);
   const options = useWorkspaceStore((s) => s.options);
   const isAnalyzing = useWorkspaceStore((s) => s.isAnalyzing);
   const analyzeError = useWorkspaceStore((s) => s.analyzeError);
@@ -81,11 +83,13 @@ export function ResultsPane() {
     boxplot_groups,
     python_syntax,
   } = result;
+  const depCol = columns.find((col) => col.name === analysis.dependent_var) ?? null;
+  const grpCol = columns.find((col) => col.name === analysis.grouping_var) ?? null;
   const showCohensD = analysis.options.cohens_d;
   const varianceViolated = diagnostics.equal_variance_violated === true;
   const contrastLabel =
     analysis.group_order.length === 2
-      ? `${analysis.group_order[0]} − ${analysis.group_order[1]}`
+      ? `${formatGroupDisplay(analysis.group_order[0]!, grpCol)} − ${formatGroupDisplay(analysis.group_order[1]!, grpCol)}`
       : "";
 
   return (
@@ -105,12 +109,20 @@ export function ResultsPane() {
           <h2 className="text-lg font-semibold tracking-tight">Independent Samples T-Test</h2>
           <p style={{ color: "var(--ink-muted)" }} className="mt-0.5 text-xs">
             Outcome:{" "}
-            <span style={{ color: "var(--ink-primary)" }} className="font-medium">
-              {analysis.dependent_var}
+            <span
+              style={{ color: "var(--ink-primary)" }}
+              className="font-medium"
+              title={depCol?.label ? `${analysis.dependent_var}: ${depCol.label}` : undefined}
+            >
+              {formatVariableDisplay(analysis.dependent_var, columns)}
             </span>{" "}
             by{" "}
-            <span style={{ color: "var(--ink-primary)" }} className="font-medium">
-              {analysis.grouping_var}
+            <span
+              style={{ color: "var(--ink-primary)" }}
+              className="font-medium"
+              title={grpCol?.label ? `${analysis.grouping_var}: ${grpCol.label}` : undefined}
+            >
+              {formatVariableDisplay(analysis.grouping_var, columns)}
             </span>{" "}
             · N = <span className="tabular-nums">{analysis.n_used}</span>
             {analysis.n_missing > 0 ? ` (${analysis.n_missing} missing dropped)` : ""}
@@ -363,7 +375,13 @@ export function ResultsPane() {
                   </thead>
                   <tbody>
                     <tr>
-                      <td>{analysis.dependent_var}</td>
+                      <td
+                        title={
+                          depCol?.label ? `${analysis.dependent_var}: ${depCol.label}` : undefined
+                        }
+                      >
+                        {formatVariableDisplay(analysis.dependent_var, columns)}
+                      </td>
                       <td>{formatNum(assumptions.levene.statistic, 3)}</td>
                       <td>{assumptions.levene.df1}</td>
                       <td>{assumptions.levene.df2}</td>
@@ -459,10 +477,18 @@ export function ResultsPane() {
                       </td>
                     </tr>
                     {assumptions.shapiro_wilk.groups.map((grp) => {
-                      const grpLabel = `Shapiro-Wilk p-value (${grp.group})`;
+                      const groupDisplay = formatGroupDisplay(grp.group, grpCol);
+                      const grpLabel = `Shapiro-Wilk p-value (${groupDisplay})`;
+                      const mappedLabel = lookupValueLabel(
+                        grp.group,
+                        grpCol?.value_labels,
+                        grpCol?.kind === "numeric",
+                      );
                       return (
                         <tr key={grp.group}>
-                          <td>Group: {grp.group}</td>
+                          <td title={mappedLabel ? `${grp.group}: ${mappedLabel}` : undefined}>
+                            Group: {groupDisplay}
+                          </td>
                           <td>{grp.n}</td>
                           <td>{formatNum(grp.statistic, 3)}</td>
                           <td
@@ -513,16 +539,25 @@ export function ResultsPane() {
               </tr>
             </thead>
             <tbody>
-              {descriptives.map((desc) => (
-                <tr key={desc.name}>
-                  <td>{desc.name}</td>
-                  <td>{desc.n}</td>
-                  <td>{formatNum(desc.mean, 2)}</td>
-                  <td>{formatNum(desc.median, 2)}</td>
-                  <td>{formatNum(desc.sd, 2)}</td>
-                  <td>{formatNum(desc.se, 2)}</td>
-                </tr>
-              ))}
+              {descriptives.map((desc) => {
+                const mappedLabel = lookupValueLabel(
+                  desc.name,
+                  grpCol?.value_labels,
+                  grpCol?.kind === "numeric",
+                );
+                return (
+                  <tr key={desc.name}>
+                    <td title={mappedLabel ? `${desc.name}: ${mappedLabel}` : undefined}>
+                      {formatGroupDisplay(desc.name, grpCol)}
+                    </td>
+                    <td>{desc.n}</td>
+                    <td>{formatNum(desc.mean, 2)}</td>
+                    <td>{formatNum(desc.median, 2)}</td>
+                    <td>{formatNum(desc.sd, 2)}</td>
+                    <td>{formatNum(desc.se, 2)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -535,6 +570,10 @@ export function ResultsPane() {
           descriptives={descriptives}
           dependentVar={analysis.dependent_var}
           groupingVar={analysis.grouping_var}
+          dependentLabel={depCol?.label ?? undefined}
+          groupingLabel={grpCol?.label ?? undefined}
+          groupLabels={grpCol?.value_labels}
+          groupingIsNumeric={grpCol?.kind === "numeric"}
           varianceViolated={varianceViolated}
         />
       )}

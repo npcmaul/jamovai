@@ -1,6 +1,6 @@
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
-import type { IndependentTTestOptions } from "../types/api";
+import { isNumericOutcomeColumn, type IndependentTTestOptions } from "../types/api";
 import { OptionCheckboxGroup } from "./OptionCheckboxGroup";
 
 interface CheckboxSpec {
@@ -70,7 +70,7 @@ export function TTestOptionsPanel() {
   const toggleOption = useWorkspaceStore((s) => s.toggleOption);
   const activeExplainId = useExplainStore((s) => s.activeTarget?.id ?? null);
 
-  const numericColumns = columns.filter((col) => col.kind === "numeric");
+  const numericColumns = columns.filter(isNumericOutcomeColumn);
   const groupingCandidates = columns.filter((col) => col.name !== dependentVar);
 
   const renderGroup = (
@@ -161,6 +161,7 @@ export function TTestOptionsPanel() {
                   numericColumns.map((col) => (
                     <option key={col.name} value={col.name}>
                       {col.name}
+                      {col.label ? ` — ${col.label}` : ""}
                     </option>
                   ))
                 )}
@@ -192,7 +193,8 @@ export function TTestOptionsPanel() {
                 ) : (
                   groupingCandidates.map((col) => (
                     <option key={col.name} value={col.name}>
-                      {col.name} ({col.unique_count} levels)
+                      {col.name}
+                      {col.label ? ` — ${col.label}` : ""} ({col.unique_count} levels)
                     </option>
                   ))
                 )}

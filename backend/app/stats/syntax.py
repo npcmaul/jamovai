@@ -2,49 +2,132 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
 from app.schemas.descriptives import DescriptivesOptions
 from app.schemas.stats import IndependentTTestOptions
 
+if TYPE_CHECKING:
+    from app.stats.datasets import DatasetRecord
 
-def _csv_preamble_lines(group_numeric_var: str) -> list[str]:
-    return [
-        "MISSING = {'', 'na', 'n/a', 'nan', 'null', 'none'}",
-        "",
-        "",
-        "def is_missing(raw):",
-        "    return not isinstance(raw, str) or raw.strip().lower() in MISSING",
-        "",
-        "",
-        "def to_number(raw):",
-        "    if is_missing(raw):",
-        "        return None",
-        "    try:",
-        "        value = float(raw.strip())",
-        "    except ValueError:",
-        "        return None",
-        "    return value if math.isfinite(value) else None",
-        "",
-        "",
-        "def group_key(raw):",
-        "    if is_missing(raw):",
-        "        return ''",
-        f"    if {group_numeric_var}:",
-        "        num = to_number(raw)",
-        "        if num is None:",
-        "            return ''",
-        "        if num == 0.0:",
-        "            return '0'",
-        "        return str(int(num)) if num.is_integer() else repr(num)",
-        "    return raw.strip()",
-        "",
-        "",
-        "with open(DATASET_PATH, newline='', encoding='utf-8-sig') as f:",
-        "    rows = [",
-        "        {(k or '').strip(): v for k, v in r.items()}",
-        "        for r in csv.DictReader(f)",
-        "        if not all(is_missing(v) for v in r.values())",
-        "    ]",
-    ]
+
+@dataclass(frozen=True, slots=True)
+class SyntaxVariableMetadata:
+    column_renames: dict[str, str]
+    variable_labels: dict[str, str]
+    value_labels: dict[str, dict[str, str]]
+    measure_types: dict[str, str]
+
+
+def build_syntax_metadata(
+    dataset: DatasetRecord,
+    selected_names: list[str],
+) -> SyntaxVariableMetadata:
+    source_map = dataset.source_columns
+    column_renames = {
+        src: col.name
+        for col in dataset.summary.columns
+        if (src := source_map.get(col.name, col.name)) != col.name
+    }
+    variable_labels: dict[str, str] = {}
+    value_labels: dict[str, dict[str, str]] = {}
+    measure_types: dict[str, str] = {}
+    selected = set(selected_names)
+    for col in dataset.summary.columns:
+        if col.name not in selected:
+            continue
+        measure_types[col.name] = col.measure_type or (
+            "continuous" if col.kind == "numeric" else "nominal"
+        )
+        if col.label:
+            variable_labels[col.name] = col.label
+        if col.value_labels:
+            value_labels[col.name] = dict(col.value_labels)
+    return SyntaxVariableMetadata(
+        column_renames=column_renames,
+        variable_labels=variable_labels,
+        value_labels=value_labels,
+        measure_types=measure_types,
+    )
+
+
+def _metadata_header_lines(
+    *,
+    variable_labels: dict[str, str] | None,
+    value_labels: dict[str, dict[str, str]] | None,
+    measure_types: dict[str, str] | None,
+) -> list[str]:
+    lines: list[str] = []
+    if measure_types:
+        lines.append(f"MEASURE_TYPES = {dict(measure_types)!r}")
+    if variable_labels:
+        lines.append(f"VARIABLE_LABELS = {dict(variable_labels)!r}")
+    if value_labels:
+        lines.append(f"VALUE_LABELS = {dict(value_labels)!r}")
+    return lines
+
+
+def _csv_preamble_lines(
+    group_numeric_var: str,
+    *,
+    column_renames: dict[str, str] | None = None,
+) -> list[str]:
+    preamble: list[str] = []
+    if column_renames:
+        preamble.extend(
+            [
+                f"SOURCE_COLUMN_MAP = {dict(column_renames)!r}",
+                "",
+            ]
+        )
+    row_expr = (
+        "        {SOURCE_COLUMN_MAP.get((k or '').strip(), (k or '').strip()): v "
+        "for k, v in r.items()}"
+        if column_renames
+        else "        {(k or '').strip(): v for k, v in r.items()}"
+    )
+    preamble.extend(
+        [
+            "MISSING = {'', 'na', 'n/a', 'nan', 'null', 'none'}",
+            "",
+            "",
+            "def is_missing(raw):",
+            "    return not isinstance(raw, str) or raw.strip().lower() in MISSING",
+            "",
+            "",
+            "def to_number(raw):",
+            "    if is_missing(raw):",
+            "        return None",
+            "    try:",
+            "        value = float(raw.strip())",
+            "    except ValueError:",
+            "        return None",
+            "    return value if math.isfinite(value) else None",
+            "",
+            "",
+            "def group_key(raw):",
+            "    if is_missing(raw):",
+            "        return ''",
+            f"    if {group_numeric_var}:",
+            "        num = to_number(raw)",
+            "        if num is None:",
+            "            return ''",
+            "        if num == 0.0:",
+            "            return '0'",
+            "        return str(int(num)) if num.is_integer() else repr(num)",
+            "    return raw.strip()",
+            "",
+            "",
+            "with open(DATASET_PATH, newline='', encoding='utf-8-sig') as f:",
+            "    rows = [",
+            row_expr,
+            "        for r in csv.DictReader(f)",
+            "        if not all(is_missing(v) for v in r.values())",
+            "    ]",
+        ]
+    )
+    return preamble
 
 
 def generate_independent_ttest_syntax(
@@ -55,10 +138,24 @@ def generate_independent_ttest_syntax(
     group_order: list[str],
     options: IndependentTTestOptions,
     grouping_is_numeric: bool = False,
+    column_renames: dict[str, str] | None = None,
+    variable_labels: dict[str, str] | None = None,
+    value_labels: dict[str, dict[str, str]] | None = None,
+    measure_types: dict[str, str] | None = None,
 ) -> str:
     """Generate clean, self-contained Python (csv + numpy + scipy.stats) matching active options."""
     g1_name = group_order[0] if len(group_order) > 0 else "Group1"
     g2_name = group_order[1] if len(group_order) > 1 else "Group2"
+    dep_label = (variable_labels or {}).get(dependent_var, dependent_var)
+    grp_label = (variable_labels or {}).get(grouping_var, grouping_var)
+    grp_value_map = (value_labels or {}).get(grouping_var, {})
+    g1_label = grp_value_map.get(g1_name, g1_name)
+    g2_label = grp_value_map.get(g2_name, g2_name)
+    metadata_lines = _metadata_header_lines(
+        variable_labels=variable_labels,
+        value_labels=value_labels,
+        measure_types=measure_types,
+    )
 
     lines: list[str] = [
         "# JamovAI — Reproducible Independent Samples t-Test (Python)",
@@ -73,8 +170,12 @@ def generate_independent_ttest_syntax(
         f"GROUPING_VAR = {grouping_var!r}",
         f"GROUPING_NUMERIC = {grouping_is_numeric!r}",
         f"GROUP_1, GROUP_2 = {g1_name!r}, {g2_name!r}",
+        f"DEP_LABEL = {dep_label!r}",
+        f"GRP_LABEL = {grp_label!r}",
+        f"GROUP_1_LABEL, GROUP_2_LABEL = {g1_label!r}, {g2_label!r}",
+        *metadata_lines,
         "",
-        *_csv_preamble_lines("GROUPING_NUMERIC"),
+        *_csv_preamble_lines("GROUPING_NUMERIC", column_renames=column_renames),
         "",
         "grouped = {GROUP_1: [], GROUP_2: []}",
         "for row in rows:",
@@ -92,9 +193,9 @@ def generate_independent_ttest_syntax(
         "df_pooled = n1 + n2 - 2",
         "s_pooled = math.sqrt(((n1 - 1) * s1**2 + (n2 - 1) * s2**2) / df_pooled)",
         "",
-        "print(f'Group Descriptives ({DEPENDENT_VAR} by {GROUPING_VAR}):')",
-        "print(f'  {GROUP_1}: n={n1}, mean={m1:.3f}, sd={s1:.3f}')",
-        "print(f'  {GROUP_2}: n={n2}, mean={m2:.3f}, sd={s2:.3f}')",
+        "print(f'Group Descriptives ({DEP_LABEL} by {GRP_LABEL}):')",
+        "print(f'  {GROUP_1_LABEL}: n={n1}, mean={m1:.3f}, sd={s1:.3f}')",
+        "print(f'  {GROUP_2_LABEL}: n={n2}, mean={m2:.3f}, sd={s2:.3f}')",
     ]
 
     if options.student_t:
@@ -169,8 +270,14 @@ def generate_independent_ttest_syntax(
                 "sh_g1 = stats.shapiro(g1)",
                 "sh_g2 = stats.shapiro(g2)",
                 "print(f'Shapiro-Wilk residuals: W={sh_res.statistic:.3f}, p={sh_res.pvalue:.5f}')",
-                "print(f'Shapiro-Wilk {GROUP_1}: W={sh_g1.statistic:.3f}, p={sh_g1.pvalue:.5f}')",
-                "print(f'Shapiro-Wilk {GROUP_2}: W={sh_g2.statistic:.3f}, p={sh_g2.pvalue:.5f}')",
+                (
+                    "print(f'Shapiro-Wilk {GROUP_1_LABEL}: "
+                    "W={sh_g1.statistic:.3f}, p={sh_g1.pvalue:.5f}')"
+                ),
+                (
+                    "print(f'Shapiro-Wilk {GROUP_2_LABEL}: "
+                    "W={sh_g2.statistic:.3f}, p={sh_g2.pvalue:.5f}')"
+                ),
             ]
         )
 
@@ -179,7 +286,7 @@ def generate_independent_ttest_syntax(
             [
                 "",
                 "# Boxplot Tukey 5-number summary (plot with matplotlib: plt.boxplot([g1, g2]))",
-                "for label, arr in ((GROUP_1, g1), (GROUP_2, g2)):",
+                "for label, arr in ((GROUP_1_LABEL, g1), (GROUP_2_LABEL, g2)):",
                 "    q1, med, q3 = np.percentile(arr, [25.0, 50.0, 75.0])",
                 "    iqr = q3 - q1",
                 "    low_f, high_f = q1 - 1.5 * iqr, q3 + 1.5 * iqr",
@@ -203,8 +310,34 @@ def generate_descriptives_syntax(
     group_order: list[str],
     options: DescriptivesOptions,
     split_by_is_numeric: bool = False,
+    column_renames: dict[str, str] | None = None,
+    variable_labels: dict[str, str] | None = None,
+    value_labels: dict[str, dict[str, str]] | None = None,
+    measure_types: dict[str, str] | None = None,
 ) -> str:
     groups_literal = repr(list(group_order)) if split_by is not None else "[None]"
+    metadata_lines = _metadata_header_lines(
+        variable_labels=variable_labels,
+        value_labels=value_labels,
+        measure_types=measure_types,
+    )
+    split_label = (variable_labels or {}).get(split_by, split_by) if split_by else None
+    has_var_labels = bool(variable_labels)
+    has_val_labels = bool(value_labels)
+
+    label_expr = (
+        "        var_label = VARIABLE_LABELS.get(variable, variable)"
+        if has_var_labels
+        else "        var_label = variable"
+    )
+    if has_val_labels:
+        group_label_expr = (
+            "        grp_label = VALUE_LABELS.get(SPLIT_BY, {}).get(group, group)"
+            if split_by is not None
+            else "        grp_label = group"
+        )
+    else:
+        group_label_expr = "        grp_label = group"
 
     lines: list[str] = [
         "# JamovAI - Reproducible Descriptives (Python)",
@@ -217,10 +350,12 @@ def generate_descriptives_syntax(
         f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
         f"VARIABLES = {list(variables)!r}",
         f"SPLIT_BY = {split_by!r}",
+        f"SPLIT_BY_LABEL = {split_label!r}",
         f"SPLIT_BY_NUMERIC = {split_by_is_numeric!r}",
         f"GROUPS = {groups_literal}",
+        *metadata_lines,
         "",
-        *_csv_preamble_lines("SPLIT_BY_NUMERIC"),
+        *_csv_preamble_lines("SPLIT_BY_NUMERIC", column_renames=column_renames),
         "",
         "",
         "def fmt(value):",
@@ -246,7 +381,12 @@ def generate_descriptives_syntax(
         "for variable in VARIABLES:",
         "    for group in GROUPS:",
         "        x, n_missing = collect(variable, group)",
-        "        label = variable if group is None else f'{variable} [{SPLIT_BY}={group}]'",
+        label_expr,
+        group_label_expr,
+        (
+            "        label = var_label if group is None "
+            "else f'{var_label} [{SPLIT_BY_LABEL}={grp_label}]'"
+        ),
         "        parts = [f'n={x.size}', f'missing={n_missing}']",
     ]
 

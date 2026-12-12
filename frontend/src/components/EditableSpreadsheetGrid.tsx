@@ -1,5 +1,11 @@
 import { type KeyboardEvent, type MouseEvent, memo, useCallback, useRef, useState } from "react";
-import type { ColumnInfo, PreviewCell, PreviewRow } from "../types/api";
+import {
+  formatCellValueLabel,
+  getMeasureBadge,
+  type ColumnInfo,
+  type PreviewCell,
+  type PreviewRow,
+} from "../types/api";
 
 interface EditableSpreadsheetGridProps {
   columns: ColumnInfo[];
@@ -8,6 +14,8 @@ interface EditableSpreadsheetGridProps {
   isLoading: boolean;
   isSaving: boolean;
   expanded: boolean;
+  activeVariableColumn?: string | null;
+  onSelectVariable?: (columnName: string) => void;
   onCommitCell: (rowIndex: number, column: string, value: PreviewCell) => Promise<boolean>;
 }
 
@@ -86,6 +94,7 @@ const SpreadsheetRow = memo(function SpreadsheetRow({
       {columns.map((col, colIndex) => {
         const val = row[col.name];
         const isEditing = editingColumn === col.name;
+        const mappedLabel = formatCellValueLabel(val, col);
         return (
           <td
             key={col.name}
@@ -94,13 +103,14 @@ const SpreadsheetRow = memo(function SpreadsheetRow({
             data-column-name={col.name}
             data-column-kind={col.kind}
             data-row-index={rowIndex}
+            title={!isEditing && mappedLabel ? `Raw value: ${String(val)}` : undefined}
             onClick={(event) => handleCellClick(event, col.name, val)}
             style={{
               color: col.kind === "numeric" ? "var(--ink-primary)" : "var(--ink-secondary)",
               backgroundColor: isEditing ? "var(--bg-subtle)" : undefined,
             }}
             className={`cursor-text px-2 py-0.5 whitespace-nowrap ${
-              col.kind === "numeric" ? "font-mono" : ""
+              col.kind === "numeric" && !mappedLabel ? "font-mono" : ""
             }`}
           >
             {isEditing ? (
@@ -135,7 +145,7 @@ const SpreadsheetRow = memo(function SpreadsheetRow({
                 NA
               </span>
             ) : (
-              String(val)
+              mappedLabel ?? String(val)
             )}
           </td>
         );
@@ -151,6 +161,8 @@ export function EditableSpreadsheetGrid({
   isLoading,
   isSaving,
   expanded,
+  activeVariableColumn,
+  onSelectVariable,
   onCommitCell,
 }: EditableSpreadsheetGridProps) {
   const [editing, setEditing] = useState<EditingCell | null>(null);
@@ -326,15 +338,43 @@ export function EditableSpreadsheetGrid({
                 >
                   #
                 </th>
-                {columns.map((col) => (
-                  <th
-                    key={col.name}
-                    style={{ borderColor: "var(--border-hairline)" }}
-                    className="border-b px-2.5 py-1.5 whitespace-nowrap"
-                  >
-                    {col.name}
-                  </th>
-                ))}
+                {columns.map((col) => {
+                  const isActive = activeVariableColumn === col.name;
+                  return (
+                    <th
+                      key={col.name}
+                      style={{
+                        borderColor: "var(--border-hairline)",
+                        backgroundColor: isActive ? "var(--accent-soft)" : undefined,
+                      }}
+                      className="border-b px-2.5 py-1.5 whitespace-nowrap"
+                    >
+                      {onSelectVariable ? (
+                        <button
+                          type="button"
+                          data-testid={`column-header-${col.name}`}
+                          title={col.label ?? `Edit ${col.name}`}
+                          onClick={(event) => {
+                            if (!event.ctrlKey && !event.metaKey) {
+                              onSelectVariable(col.name);
+                            }
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 hover:opacity-80"
+                        >
+                          <span>{col.name}</span>
+                          <span
+                            style={{ color: "var(--ink-muted)" }}
+                            className="text-[9px] font-medium uppercase"
+                          >
+                            {getMeasureBadge(col)}
+                          </span>
+                        </button>
+                      ) : (
+                        col.name
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody style={{ backgroundColor: "var(--bg-surface)" }}>

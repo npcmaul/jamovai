@@ -21,7 +21,7 @@ from app.stats.primitives import (
     compute_group_descriptives,
     to_finite_float,
 )
-from app.stats.syntax import generate_descriptives_syntax
+from app.stats.syntax import build_syntax_metadata, generate_descriptives_syntax
 
 SHAPIRO_MIN_N = 3
 SHAPIRO_MAX_N = 5000
@@ -38,6 +38,8 @@ def _validate_request(dataset: DatasetRecord, request: DescriptivesRequest) -> N
             raise ValueError(f"Variable '{name}' not found in dataset.")
         if column.kind != "numeric":
             raise ValueError(f"Variable '{name}' is not numeric.")
+        if column.measure_type == "nominal":
+            raise ValueError(f"Nominal variable '{name}' cannot be analyzed as a numeric outcome.")
     if request.split_by is not None:
         if request.split_by not in columns:
             raise ValueError(f"Split-by variable '{request.split_by}' not found in dataset.")
@@ -153,6 +155,10 @@ def compute_descriptives(
         )
         split_by_is_numeric = split_col is not None and split_col.kind == "numeric"
 
+    selected_cols = list(request.variables)
+    if request.split_by is not None:
+        selected_cols.append(request.split_by)
+    syntax_meta = build_syntax_metadata(dataset, selected_cols)
     python_syntax = generate_descriptives_syntax(
         dataset_name=dataset.summary.name,
         variables=request.variables,
@@ -160,6 +166,10 @@ def compute_descriptives(
         split_by_is_numeric=split_by_is_numeric,
         group_order=[name for name in group_order if name is not None],
         options=request.options,
+        column_renames=syntax_meta.column_renames,
+        variable_labels=syntax_meta.variable_labels,
+        value_labels=syntax_meta.value_labels,
+        measure_types=syntax_meta.measure_types,
     )
 
     compute_ms = round((time.perf_counter() - start) * 1000.0, 3)

@@ -1,11 +1,15 @@
 import { useExplainStore } from "../store/explainStore";
-import type { BoxplotGroupData, GroupDescriptives } from "../types/api";
+import { lookupValueLabel, type BoxplotGroupData, type GroupDescriptives } from "../types/api";
 
 interface BoxplotSVGProps {
   groups: BoxplotGroupData[];
   descriptives: Pick<GroupDescriptives, "name" | "sd">[];
   dependentVar: string;
   groupingVar: string | null;
+  dependentLabel?: string;
+  groupingLabel?: string;
+  groupLabels?: Record<string, string>;
+  groupingIsNumeric?: boolean;
   varianceViolated: boolean;
   explainPrefix?: "ttest" | "descriptives";
 }
@@ -24,6 +28,10 @@ export function BoxplotSVG({
   descriptives,
   dependentVar,
   groupingVar,
+  dependentLabel,
+  groupingLabel,
+  groupLabels,
+  groupingIsNumeric = false,
   varianceViolated,
   explainPrefix = "ttest",
 }: BoxplotSVGProps) {
@@ -36,7 +44,9 @@ export function BoxplotSVG({
   const descByName = new Map(descriptives.map((d) => [d.name, d]));
   const spreadId = `${explainPrefix}.plot.boxplot`;
   const medianId = `${explainPrefix}.plot.boxplot.median`;
-  const groupingPhrase = groupingVar ? ` by ${groupingVar}` : "";
+  const dependentDisplay = dependentLabel ?? dependentVar;
+  const groupingDisplay = groupingVar ? (groupingLabel ?? groupingVar) : null;
+  const groupingPhrase = groupingDisplay ? ` by ${groupingDisplay}` : "";
 
   const allValues: number[] = [];
   for (const grp of groups) {
@@ -84,14 +94,14 @@ export function BoxplotSVG({
           <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
             Distribution of{" "}
             <span style={{ color: "var(--ink-primary)" }} className="font-medium">
-              {dependentVar}
+              {dependentDisplay}
             </span>
-            {groupingVar ? (
+            {groupingDisplay ? (
               <>
                 {" "}
                 by{" "}
                 <span style={{ color: "var(--ink-primary)" }} className="font-medium">
-                  {groupingVar}
+                  {groupingDisplay}
                 </span>
               </>
             ) : null}{" "}
@@ -115,7 +125,7 @@ export function BoxplotSVG({
 
       <svg
         role="img"
-        aria-label={`Group boxplot of ${dependentVar}${groupingPhrase}`}
+        aria-label={`Group boxplot of ${dependentDisplay}${groupingPhrase}`}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="h-auto w-full max-w-[680px] select-none"
       >
@@ -214,9 +224,11 @@ export function BoxplotSVG({
 
           const desc = descByName.get(grp.name);
           const sd = desc ? desc.sd : 0;
-          const scope = explainPrefix === "descriptives" ? ` of ${dependentVar}` : "";
-          const spreadLabel = `Boxplot Spread${scope} (${grp.name}, SD ${sd.toFixed(2)})`;
-          const medianLabel = `Boxplot Median${scope} (${grp.name})`;
+          const groupDisplay =
+            lookupValueLabel(grp.name, groupLabels, groupingIsNumeric) ?? grp.name;
+          const scope = explainPrefix === "descriptives" ? ` of ${dependentDisplay}` : "";
+          const spreadLabel = `Boxplot Spread${scope} (${groupDisplay}, SD ${sd.toFixed(2)})`;
+          const medianLabel = `Boxplot Median${scope} (${groupDisplay})`;
 
           const spreadActive =
             activeTarget?.id === spreadId && activeTarget?.label === spreadLabel;
@@ -344,7 +356,7 @@ export function BoxplotSVG({
                 fontWeight={600}
                 fill="var(--ink-primary)"
               >
-                {grp.name}
+                {groupDisplay}
               </text>
               <text
                 x={cx}
