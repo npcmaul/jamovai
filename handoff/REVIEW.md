@@ -1,51 +1,68 @@
-# Adversarial review - Milestone 3 Slice 3.2 (ANOVA -> One-Way)
+# Adversarial re-review - Milestone 3 Slice 3.3 (T-Tests -> Paired Samples)
 
 Verdict: **PASS** (no blocking findings)
 
-Reviewer: `@interrogator` (fresh-context cross-family audit against `HEAD` `2f0543e0975a8e8a4545776a4b880c432b3a67f6`).
-Branch: `feat/one-way-anova`. State: uncommitted working tree.
-Scope audited: `15` modified files and `7` untracked files.
+Audited `HEAD`: `99aa83d78a5597f652bd8442349d901efc372f75` (`feat/paired-ttest`), clean production tree at audit start.
+Previous reviewed `HEAD`: `024481f` (`NEEDS_FIX`, two blocking findings).
+Base: `2a94b50` (Slice 3.2 One-Way ANOVA).
+Reviewer: `@interrogator` (fresh-context cross-family audit).
+Fix diff: `13` files, `+146 / -15`. No production code was edited by this review; only `handoff/REVIEW.md` and `handoff/GARDENING_QUEUE.md` were written.
 
-Modified: `backend/app/explain/fallback.py`, `backend/app/explain/prompts.py`, `backend/app/main.py`, `backend/app/schemas/explain.py`, `backend/app/stats/engine.py`, `backend/app/stats/syntax.py`, `docs/FEATURE_MAP.md`, `frontend/src/App.tsx`, `frontend/src/api/client.ts`, `frontend/src/components/AnalysisRibbon.tsx`, `frontend/src/components/BoxplotSVG.tsx`, `frontend/src/explain/contextAssembler.ts`, `frontend/src/store/workspaceStore.ts`, `frontend/src/types/api.ts`, `frontend/src/types/explain.ts`.
-Untracked: `backend/app/explain/anova_fallback.py`, `backend/app/schemas/anova.py`, `backend/app/stats/anova.py`, `backend/tests/test_one_way_anova.py`, `frontend/src/components/AnovaOptionsPanel.tsx`, `frontend/src/components/AnovaPane.tsx`, `frontend/tests/OneWayAnova.test.tsx`.
-
-## Verification artifacts (independently re-run sequentially on this host)
+## Verification artifacts (independently re-run against this `HEAD`)
 
 | Gate | Command | Result |
 |---|---|---|
-| Backend lint | `cd backend && .venv/bin/ruff check app tests` | `PASS` (`All checks passed!`) |
-| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`237 passed, 1 warning in 12.80s`; only the pre-existing Starlette `httpx2` deprecation warning, zero `ResourceWarning`) |
+| Backend lint | `cd backend && .venv/bin/ruff check .` | `PASS` (`All checks passed!`) |
+| Backend tests | `cd backend && .venv/bin/python -m pytest -q -W error::ResourceWarning` | `PASS` (`246 passed, 1 warning in 15.26s`; only the pre-existing Starlette/`httpx2` deprecation, zero `ResourceWarning`) |
 | Frontend types | `cd frontend && npx tsc --noEmit` | `PASS` (exit `0`) |
-| Frontend tests | `cd frontend && npm test -- --run` | `PASS` (`15` files, `61` tests in `4.11s`; includes `OneWayAnova.test.tsx` `4/4`) |
-| Frontend build | `cd frontend && npm run build` | `PASS` (`dist/assets/index-DXRZwwA4.js 447.06 kB`, `index-Dk4c73q4.css 34.56 kB`, `1.19s`) |
-| Hygiene | `bash ~/Projects/github/npcmaul/agent-stack/scripts/verify-hygiene.sh --json .` | `PASS` (`failures: 0`; whitespace, secrets, anti-cheating, suppressions, raw secrets all clean) |
-| Live smoke (`8015`) | Temporary `uvicorn app.main:app --port 8015`, `GET /api/health`, `POST /api/analyze/one-way-anova` on builtin `study_scores` | `PASS` (health `200`; ANOVA `200`; fisher `F=5.0919 p=0.028833 df=(1,46)`; welch `p=0.030613 df2=33.83`; Levene `p=0.0082`, `recommended_test=welch`; Tukey `1` pair, boxplot `2` groups; `compute_ms=12.07`; syntax contains `scipy`; server stopped after) |
+| Frontend tests | `cd frontend && npx vitest run` | `PASS` (`16` files, `66` tests; `PairedTTest.test.tsx` `5/5`) |
+| Frontend build | `cd frontend && npm run build` | `PASS` (`index-C3Si12ti.js 466.48 kB`, gzip `130.49 kB`; CSS `34.56 kB`) |
+| Hygiene | `bash /home/maul/Projects/github/npcmaul/agent-stack/scripts/verify-hygiene.sh --json .` | `PASS` (`failures: 0`: whitespace, sensitive files, anti-cheating, suppressions, raw secrets all clean) |
+| Live endpoints | `GET http://127.0.0.1:5173/`, `GET http://127.0.0.1:8015/api/health` | `200` / `200` |
+| Live paired smoke | `POST /api/analyze/paired-ttest` on the existing 6-row two-numeric upload, with `{"descriptives":false,"boxplot":true}` and with defaults | `200` both; `t=-1.1508`, `df=5`, `p=0.3019`, CI `[-3.7727, 1.4394]`, `d=-0.4698`, `difference_sd=2.4833`, boxplot `[Difference]` (`n=6`, `median=-0.5`), descriptives `[]` with the toggle off and `[before, after, Difference]` with it on, syntax contains `scipy` |
 
-Artifact numbers match the submission exactly. No `.github/workflows/` edits. No new lint/type suppressions: the only two in scope (`main.py:127 # noqa: B008`, `engine.py:320 # type: ignore[arg-type]`) are pre-existing and already tracked in `GARDENING_QUEUE.md`; the hygiene gate confirms none were added.
+Artifact counts and build sizes match the submission. The live smoke only read `study_scores`; it was never mutated, and no server was stopped or restarted.
+
+## Prior blocking findings: both fixed, not papered over
+
+### 1. Difference boxplot independent of Descriptives - FIXED
+
+`backend/app/stats/paired_ttest.py` now computes `difference_desc` before the `options.descriptives` branch and builds `boxplot_groups` from it whenever `options.boxplot` is true. `PairedTTestResponse.difference_sd` carries the SD for the plot label, and `PairedTTestPane.tsx` passes that value to `BoxplotSVG` instead of depending on the descriptives list.
+
+I reproduced the exact failing request on the live backend: `descriptives: []`, `difference_sd: 2.4833`, `boxplot_groups: [Difference]` (`n=6`, `median=-0.5`). The new backend test `test_paired_boxplot_is_independent_of_descriptives_toggle` and the new Vitest `renders the difference boxplot independently of descriptives` both pass. The failure mode is gone, not hidden.
+
+### 2. CI explain grounds both bounds - FIXED
+
+`ExplainResultsSummary` (backend and frontend) now carries `paired_ci_low` and `paired_ci_high`; `contextAssembler.ts` fills both from the paired row; `build_paired_fallback` formats a `ci_par` from the two bounds for standard/technical depth; and `PAIRED_RULE` lists both fields for the LLM. The CI cell's `data-explain-value` is now the formatted interval string.
+
+Verified directly:
+- Standard depth: `Student's paired confidence interval (here [-3.77, 1.44]) is the 95 percent confidence interval...`
+- Technical depth: `Student's paired confidence interval (here [-3.77, 1.44]) uses the paired standard error...`
+- The prompt JSON contains `paired_ci_low=-3.7727` and `paired_ci_high=1.4394`, and the system prompt names both fields.
+
+The new backend test `test_paired_ci_explanation_grounds_both_bounds` covers depth 3/4 text plus prompt grounding; the frontend payload test asserts both bounds. The old single-bound text is no longer reachable for this target.
 
 ## Special-attention audit
 
-1. **Privacy zero-raw-row boundary (`contextAssembler.ts`, `schemas/explain.py`, `prompts.py`) - PASS.**
-   `summarizeAnova` sends only `name, n, mean, sd, median` per group plus diagnostics and top-line F/p/eta/omega. It never reads `previewRows`, outlier arrays, boxplot points, or `python_syntax`. `ExplainGroupSummary.n` is `Field(ge=2)`, so the ANOVA minimum group size cannot be used to re-identify a singleton. Every payload model keeps `ConfigDict(extra="forbid")`; the Vitest payload-serialization assertion rejects a planted outlier value, the word `outliers`, and the syntax body.
-2. **ELI5 jargon and word limits (`anova_fallback.py`, `prompts.py`) - PASS.**
-   All `27` `anova.*` target ids are exercised at two revision steps (alternating `eli5`/`eli5_alt`): each text is `> 0` and `<= 45` words, and none matches the forbidden list (`sd`, `df`, `p-value`, `anova`, `t-test`, `Levene`, `Shapiro`, `variance`, `degrees of freedom`, `median`, `whisker`, `boxplot`, `outlier`, ...). All five depths are distinct and no depth mentions Student's/Welch's t-test or Cohen's d. The ANOVA prompt rule explicitly forbids t-test framing.
-3. **Statistical formula correctness (`stats/anova.py`) - PASS.**
-   Fisher `F = (SS_between/df1)/MS_within`, `eta = SS_between/SS_total`, `omega = (SS_between - df1*MS_within)/(SS_total + MS_within)`; Welch F with `w = n/s^2`, `lambda` correction, and `df2 = (k^2-1)/(3*lambda)`; Levene with `center="mean"`; pooled residual + per-group Shapiro-Wilk (3..5000); Tukey HSD via `studentized_range.sf(|t|*sqrt(2), k, df_within)`; Games-Howell with Satterthwaite df. All match `scipy`/reference values in `test_one_way_anova_matches_scipy_and_reference_formulas`. Guards reject `< 2` groups, `> 20` levels, `< 2` obs/group, nominal outcomes, and zero-variance edge cases are handled or rejected with notes.
-4. **Strict schema `extra="forbid"` (`schemas/anova.py`, `schemas/explain.py`) - PASS.**
-   Request, options, every response model, and every explain model forbid extra keys. `test_one_way_anova_request_schema_is_strict` and the REST `422` checks reject an unknown `rows`/`extra` field and unknown option keys.
-5. **Generated syntax parity (`stats/syntax.py`, `tests/test_one_way_anova.py`) - PASS.**
-   Subprocess execution reproduces the API F/p/df, eta/omega, group descriptives, Tukey, Games-Howell, Levene, Shapiro, and boxplot numbers. Padded headers, `utf-8-sig`, and numeric group canonicalization (`01`/`1.0`/`1` -> `1`) are mirrored by the generated `group_key`, matching `canonical_group_key`.
-6. **UX regressions (`AnovaOptionsPanel.tsx`, `AnovaPane.tsx`, `App.tsx`, `workspaceStore.ts`) - PASS.**
-   Citrus CSS variables are used throughout; active explains use the existing zero-border `data-explain-active` mechanism; `data-explain-id` targets cover F/df/p, eta/omega, descriptives, Levene, Shapiro, post-hoc p, and `anova.plot.boxplot(.median)`. Request sequencing aborts stale runs and is wired into `cancelInFlightAnalyses()`. The 4 new Vitest cases plus the existing 57 all pass; no outer `.rounded-2xl` table cards were introduced.
-
-## Blocking findings
-
-None.
+1. **Paired t correctness - PASS.** Differences remain `variable_1 - variable_2`; `sd_diff` uses `ddof=1`; `df=n-1`; `p=2*t.sf(|t|, df)`; CI uses `t.ppf(0.975, df)`; `d_z=mean_diff/sd_diff`. Incomplete pairs are dropped pairwise, `n_missing` counts dropped rows, and `difference_sd` is the same `sd_diff`. I re-probed all-zero differences (`t=0`, `p=1`, CI `[0,0]`, `d=None`, boxplot present), identical non-zero differences (`ValueError`/HTTP `422`), `n=2`, and incomplete pairs; behavior is unchanged and defensible.
+2. **Privacy - PASS.** Explain payloads still contain only aggregates: per-measurement `name/n/mean/sd/median`, diagnostics, top-line paired results, and now the two CI bounds. No raw rows, outliers, boxplot points, or `python_syntax` are sent. `ExplainGroupSummary.n` keeps `ge=2`, every schema keeps `extra="forbid"`, and the Vitest serialization assertions still reject the planted syntax body, `previewRows`, and `python_syntax`.
+3. **ELI5 contract - PASS.** I extended the matrix to all `19` emitted `paired.*` targets at `revision_step` `0` and `1`, with `normality_violated=true` and `false`, including the new CI string target value. Every ELI5 text was `<= 45` words and matched none of the forbidden patterns (`sd`, `df`, `p-value`, `t-test`, `Student's`, `Levene`, `Shapiro`, `variance`, `standard deviation`, `degrees of freedom`, `distribution`, `statistically significant`, `median`, `whisker`, `quartile`, `boxplot`, `outliers`, `anova`).
+4. **UI parity - PASS with non-blocking leftovers.** Ribbon -> Paired Samples, options panel, pane, store actions, abort/stale guards, and the `paired` boxplot prefix all work. Descriptives/Shapiro/boxplot/effect-size toggles hide their own outputs; the boxplot now survives `descriptives=false`. The remaining `student_t=false` coupling is listed below and is not a regression from this fix.
+5. **Built-in `study_scores` - ACCEPTABLE for the clean-data pilot.** One numeric column means the explicit "select two numeric variables, or upload a dataset with two numeric measurements" state; the selects are disabled with `Need a second numeric column`. The upload path is covered by the endpoint test and the live smoke. No built-in fixture mutation is needed.
 
 ## Non-blocking observations
 
-- **Diff size guardrail:** the slice adds roughly `2.8k` net production LoC (plus `1k` test LoC) in one vertical slice, above the `400` net-LoC review heuristic. Because `BRIEF.md`/`AGENTS.md` define the vertical slice as the reviewable unit, this is not treated as a correctness blocker, but Maulana should accept the size explicitly at the commit gate rather than treating it as a silent exception.
-- **Effect size is coupled to `fisher`:** `compute_one_way_anova` computes eta/omega only through `_fisher_row`, and `AnovaPane` shows the effect columns only when a row carries them. With `fisher=false, effect_size=true, welch=true` the toggle appears active but no eta/omega is produced. Default flow (`fisher=true`) is unaffected. Logged in `GARDENING_QUEUE.md`.
-- **Explain target coverage:** the DOM emits `anova.results.welch.df1` and `anova.assumptions.shapiro.group`, but `_FIXED_KEYS` does not map either, so those clicks fall to the generic ANOVA fallback rather than the dedicated df1/Shapiro concept. Logged in `GARDENING_QUEUE.md`.
-- **Generated-syntax edge parity:** the generated Shapiro block uses `n >= 3` per group with no `5000` upper bound and skips zero-variance groups, while the backend caps at `5000` and reports a constant group as `p=1`. Normal-size datasets match; only large/constant groups diverge. Logged in `GARDENING_QUEUE.md`.
-- **Feature map status:** `docs/FEATURE_MAP.md` marks Slice 3.2 `VERIFIED` before this review; after this record it is accurate, but `@poteto` should append `@interrogator PASS` to the status cell for consistency with prior slices.
+- **Effect size remains coupled to the test toggle.** With `student_t=false, cohens_d=true`, the response has no `ttest_rows`, so the pane renders the paired table with headers and an empty body and shows no effect output, while the generated syntax still prints `Cohen's d_z`. This is the already-queued ANOVA effect-size/`fisher` coupling recurrence; default flow is unaffected. Keep the queue row at count `2` and `LINT_BLOCKED`; fix or disable/annotate the toggle in a later pass.
+- **Generated paired syntax is a superset of the active options.** It always prints the "Paired Descriptives" block, even with `descriptives=false`, and prints `Cohen's d_z` when `student_t=false, cohens_d=true` even though the API exposes no row. This is a code-preview parity nit, not a statistical or privacy issue; logged as a new queue row.
+- **CI formatting precision differs slightly from the table.** `ci_par` uses the fallback formatter, so a lower bound like `-0.0457` renders `-0.046` while the table shows `-0.05`. The smoke interval `[-3.77, 1.44]` matches exactly. Cosmetic only.
+- **Test coverage gaps:** the constant-difference branches still have no regression test, the frontend does not assert the CI cell's new string `data-explain-value`, and the numeric-to-nominal reconciliation fix (`numericNames.has`) has no kind-flip Vitest test. The code paths are correct on inspection; add the tests in the gardening pass.
+- **Feature map status:** `docs/FEATURE_MAP.md` now reports `246/246` pytest and `66/66` vitest, but the Slice 3.3 status cell still lacks `@interrogator PASS`; append it after this record, consistent with Slices 3.1/3.2.
+- **Diff size:** the fix is small (`+146/-15`). The full slice remains above the `400` net-LoC heuristic; as before, `BRIEF.md` treats the vertical slice as the reviewable unit and Maulana approved the commit.
+
+## Verdict
+
+**PASS** at `99aa83d78a5597f652bd8442349d901efc372f75`.
+
+Both prior blocking findings are fixed in the compute path and in the Explain path, with matching regression tests and a live smoke that exercises the previously failing `descriptives=false, boxplot=true` request. The paired math, privacy boundary, ELI5 contract, and upload coverage remain sound. The non-blocking leftovers are queued and do not block this slice.
+
+@poteto: append `@interrogator PASS` to the Slice 3.3 row in `docs/FEATURE_MAP.md`, keep the effect-size and generated-syntax observations in the gardening queue, and leave the push for Maulana's host terminal.
