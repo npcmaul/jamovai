@@ -4,6 +4,7 @@ import type {
   IndependentTTestOptions,
   IndependentTTestResponse,
   OneWayAnovaResponse,
+  PairedTTestResponse,
 } from "../types/api";
 import type {
   ComprehensionTier,
@@ -191,6 +192,7 @@ export interface WorkspaceExplainSnapshot {
   activeAnalysis?: AnalysisId;
   descriptivesResult?: DescriptivesResponse | null;
   anovaResult?: OneWayAnovaResponse | null;
+  pairedResult?: PairedTTestResponse | null;
 }
 
 export interface AssembleExplainOptions {
@@ -304,6 +306,50 @@ function summarizeAnova(res: OneWayAnovaResponse): {
   };
 }
 
+function summarizePaired(res: PairedTTestResponse): {
+  analysis: ExplainAnalysisSummary;
+  diagnostics: ExplainDiagnosticsSummary;
+  resultsSummary: ExplainResultsSummary;
+} {
+  const optionsEnabled = (Object.entries(res.analysis.options) as [string, boolean][])
+    .filter(([, enabled]) => enabled)
+    .map(([key]) => key);
+  const row = res.ttest_rows[0];
+
+  return {
+    analysis: {
+      test_id: "paired_ttest",
+      dependent_var: res.analysis.variable_1,
+      grouping_var: res.analysis.variable_2,
+      group_order: [],
+      n_used: res.analysis.n_used,
+      n_missing: res.analysis.n_missing,
+      groups: res.descriptives
+        .filter((group) => group.n >= MIN_NON_IDENTIFYING_GROUP_N)
+        .map((group) => ({
+          name: group.name,
+          n: group.n,
+          mean: group.mean,
+          sd: group.sd,
+          median: group.median,
+        })),
+      options_enabled: optionsEnabled,
+    },
+    diagnostics: {
+      shapiro_p_min: res.diagnostics.shapiro_p,
+      normality_violated: res.diagnostics.normality_violated,
+    },
+    resultsSummary: {
+      paired_t: row?.statistic ?? null,
+      paired_df: row?.df ?? null,
+      paired_p: row?.p_value ?? null,
+      paired_mean_diff: row?.mean_diff ?? null,
+      paired_sd_diff: row?.sd_diff ?? null,
+      cohens_d: row?.cohens_d ?? null,
+    },
+  };
+}
+
 /**
  * Assemble a strict, privacy-safe ExplainContextPayload from canonical store summaries.
  * NEVER reads previewRows or any raw per-observation dataset rows.
@@ -326,7 +372,8 @@ export function assembleExplainPayload(
       ? snapshot.activeDatasetId !== null
       : res !== null ||
         (snapshot.descriptivesResult ?? null) !== null ||
-        (snapshot.anovaResult ?? null) !== null;
+        (snapshot.anovaResult ?? null) !== null ||
+        (snapshot.pairedResult ?? null) !== null;
 
   const payload: ExplainContextPayload = {
     request_id: requestId,
@@ -360,6 +407,18 @@ export function assembleExplainPayload(
       return payload;
     }
     const summary = summarizeAnova(anova);
+    payload.analysis = summary.analysis;
+    payload.diagnostics = summary.diagnostics;
+    payload.results_summary = summary.resultsSummary;
+    return payload;
+  }
+
+  if (snapshot.activeAnalysis === "paired_ttest") {
+    const paired = snapshot.pairedResult ?? null;
+    if (!datasetLoaded || !paired) {
+      return payload;
+    }
+    const summary = summarizePaired(paired);
     payload.analysis = summary.analysis;
     payload.diagnostics = summary.diagnostics;
     payload.results_summary = summary.resultsSummary;

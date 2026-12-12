@@ -32,7 +32,7 @@ export interface ExplainGroupSummary {
 }
 
 export interface ExplainAnalysisSummary {
-  test_id: "independent_ttest" | "descriptives" | "one_way_anova";
+  test_id: "independent_ttest" | "descriptives" | "one_way_anova" | "paired_ttest";
   dependent_var: string;
   grouping_var: string;
   group_order: string[];
@@ -67,6 +67,11 @@ export interface ExplainResultsSummary {
   welch_anova_p?: number | null;
   eta_sq?: number | null;
   omega_sq?: number | null;
+  paired_t?: number | null;
+  paired_df?: number | null;
+  paired_p?: number | null;
+  paired_mean_diff?: number | null;
+  paired_sd_diff?: number | null;
 }
 
 export interface ExplainContextPayload {

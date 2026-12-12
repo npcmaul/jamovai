@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from app.schemas.anova import OneWayAnovaOptions
 from app.schemas.descriptives import DescriptivesOptions
+from app.schemas.paired_ttest import PairedTTestOptions
 from app.schemas.stats import IndependentTTestOptions
 
 if TYPE_CHECKING:
@@ -649,6 +650,132 @@ def generate_descriptives_syntax(
                 "                f'whiskers=[{inliers.min():.2f}, {inliers.max():.2f}], '",
                 "                f'outliers={n_out}'",
                 "            )",
+            ]
+        )
+
+    return "\n".join(lines) + "\n"
+
+
+def generate_paired_ttest_syntax(
+    *,
+    dataset_name: str,
+    variable_1: str,
+    variable_2: str,
+    options: PairedTTestOptions,
+    column_renames: dict[str, str] | None = None,
+    variable_labels: dict[str, str] | None = None,
+    value_labels: dict[str, dict[str, str]] | None = None,
+    measure_types: dict[str, str] | None = None,
+) -> str:
+    first_label = (variable_labels or {}).get(variable_1, variable_1)
+    second_label = (variable_labels or {}).get(variable_2, variable_2)
+    metadata_lines = _metadata_header_lines(
+        variable_labels=variable_labels,
+        value_labels=value_labels,
+        measure_types=measure_types,
+    )
+
+    lines: list[str] = [
+        "# JamovAI - Reproducible Paired Samples t-Test (Python)",
+        "import csv",
+        "import math",
+        "import sys",
+        "import numpy as np",
+        "from scipy import stats",
+        "",
+        f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
+        f"VARIABLE_1 = {variable_1!r}",
+        f"VARIABLE_2 = {variable_2!r}",
+        f"VARIABLE_1_LABEL = {first_label!r}",
+        f"VARIABLE_2_LABEL = {second_label!r}",
+        *metadata_lines,
+        "",
+        *_csv_preamble_lines("False", column_renames=column_renames),
+        "",
+        "pairs_1, pairs_2 = [], []",
+        "for row in rows:",
+        "    left = to_number(row.get(VARIABLE_1))",
+        "    right = to_number(row.get(VARIABLE_2))",
+        "    if left is not None and right is not None:",
+        "        pairs_1.append(left)",
+        "        pairs_2.append(right)",
+        "",
+        "v1 = np.asarray(pairs_1, dtype=np.float64)",
+        "v2 = np.asarray(pairs_2, dtype=np.float64)",
+        "difference = v1 - v2",
+        "n = int(difference.size)",
+        "df = float(n - 1)",
+        "mean_diff = float(difference.mean())",
+        "sd_diff = float(difference.std(ddof=1))",
+        "se_diff = sd_diff / math.sqrt(n)",
+        "",
+        "print(f'Paired Descriptives:')",
+        "print(f'  {VARIABLE_1_LABEL}: n={n}, mean={v1.mean():.3f}, sd={v1.std(ddof=1):.3f}')",
+        "print(f'  {VARIABLE_2_LABEL}: n={n}, mean={v2.mean():.3f}, sd={v2.std(ddof=1):.3f}')",
+        "print(f'  Difference: mean={mean_diff:.3f}, sd={sd_diff:.3f}, "
+        "se={se_diff:.3f}')",
+    ]
+
+    if options.student_t:
+        lines.extend(
+            [
+                "",
+                "# Student's paired samples t-test on the within-row differences",
+                "if se_diff == 0.0:",
+                "    statistic, p_value = (0.0, 1.0) if mean_diff == 0.0 else (float('inf'), 0.0)",
+                "else:",
+                "    statistic = mean_diff / se_diff",
+                "    p_value = float(2.0 * stats.t.sf(abs(statistic), df))",
+                "margin = float(stats.t.ppf(0.975, df)) * se_diff",
+                "print(",
+                "    f\"Student's t: t={statistic:.3f}, df={df:.0f}, p={p_value:.5f}, \"",
+                "    f'95% CI=[{mean_diff - margin:.2f}, {mean_diff + margin:.2f}]'",
+                ")",
+            ]
+        )
+
+    if options.cohens_d:
+        lines.extend(
+            [
+                "",
+                "# Effect size (Cohen's d_z on the paired differences, ddof=1)",
+                "cohens_d = mean_diff / sd_diff if sd_diff > 0 else 0.0",
+                "print(f\"Cohen's d_z: {cohens_d:.3f}\")",
+            ]
+        )
+
+    if options.shapiro_wilk:
+        lines.extend(
+            [
+                "",
+                "# Normality of the paired differences (Shapiro-Wilk)",
+                "if 3 <= n <= 5000:",
+                "    if float(np.ptp(difference)) == 0.0:",
+                "        sh_w, sh_p = 1.0, 1.0",
+                "    else:",
+                "        sh = stats.shapiro(difference)",
+                "        sh_w, sh_p = float(sh.statistic), float(sh.pvalue)",
+                "    print(f'Shapiro-Wilk difference: W={sh_w:.3f}, p={sh_p:.5f}')",
+                "else:",
+                "    print('Shapiro-Wilk needs between 3 and 5000 pairs.')",
+            ]
+        )
+
+    if options.boxplot:
+        lines.extend(
+            [
+                "",
+                "# Boxplot Tukey 5-number summary of the paired differences",
+                "if n >= 2:",
+                "    q1, med, q3 = np.percentile(difference, [25.0, 50.0, 75.0])",
+                "    iqr = q3 - q1",
+                "    low_f, high_f = q1 - 1.5 * iqr, q3 + 1.5 * iqr",
+                "    inliers = difference[(difference >= low_f) & (difference <= high_f)]",
+                "    n_out = int(np.sum((difference < low_f) | (difference > high_f)))",
+                "    print(",
+                "        f'Boxplot Difference: Q1={q1:.2f}, median={med:.2f}, Q3={q3:.2f}, '",
+                "        f'whiskers=[{inliers.min():.2f}, {inliers.max():.2f}], outliers={n_out}'",
+                "    )",
             ]
         )
 

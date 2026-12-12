@@ -42,6 +42,16 @@ ANOVA_RULE = (
     "the learner to Welch's F row instead of the classic F row."
 )
 
+PAIRED_RULE = (
+    "PAIRED SAMPLES T-TEST CONTEXT: The clicked element belongs to a paired-samples t-test "
+    "comparing two numeric measurements taken on the same rows. The test runs on the row-by-row "
+    "differences, so explain the average difference, its spread, and the confidence interval. "
+    "Never mention Levene's test, independent groups, Welch's F, or eta/omega squared. Read the "
+    "live numbers from results_summary (paired_t, paired_df, paired_p, paired_mean_diff, "
+    "paired_sd_diff, cohens_d), diagnostics, and target.value when present. When "
+    "normality_violated is true, note that the differences depart from a bell shape."
+)
+
 
 def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     """Build compact (system_prompt, user_prompt) using ONLY structured summary stats."""
@@ -52,6 +62,7 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
 
     is_descriptives = payload.analysis is not None and payload.analysis.test_id == "descriptives"
     is_anova = payload.analysis is not None and payload.analysis.test_id == "one_way_anova"
+    is_paired = payload.analysis is not None and payload.analysis.test_id == "paired_ttest"
 
     is_simplifying = (
         is_eli5
@@ -76,6 +87,8 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
 
     if is_descriptives:
         directives.append(DESCRIPTIVES_RULE)
+    elif is_paired:
+        directives.append(PAIRED_RULE)
     elif is_anova:
         directives.append(ANOVA_RULE)
         if is_eli5:
@@ -150,6 +163,14 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             "definition or formula of the clicked statistic, its sensitivity to outliers and "
             "skew, and how sample size affects it, using the JSON."
         )
+    elif payload.refinement_direction == "technical" and is_paired:
+        directives.append(
+            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
+            "Step up in technical precision beyond previous_explanation. Include the mean and "
+            "standard deviation of the within-row differences, the paired degrees of freedom "
+            "(n minus 1), the standard error of the mean difference, the t ratio, the 95 percent "
+            "confidence interval, and Cohen's d_z."
+        )
     elif payload.refinement_direction == "technical" and is_anova:
         directives.append(
             f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
@@ -222,6 +243,22 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
                 "a Shapiro-Wilk, mean, or spread statistic, mention in plain words that the "
                 "scores depart from a bell shape and the median and IQR may describe the group "
                 "better."
+            )
+    elif (
+        payload.diagnostics is not None
+        and payload.diagnostics.normality_violated is True
+        and is_paired
+    ):
+        if is_eli5:
+            directives.append(
+                "ACTIVE SHAPE NOTE (ELI5): The row-by-row changes pile up lopsidedly instead of "
+                "making a smooth hill, so mention trusting the typical change."
+            )
+        else:
+            directives.append(
+                "ACTIVE NORMALITY NOTE: the Shapiro-Wilk result for the paired differences is "
+                f"below .05 (shapiro_p={payload.diagnostics.shapiro_p_min}). Mention in plain "
+                "words that the differences depart from a bell shape."
             )
     elif (
         payload.diagnostics is not None

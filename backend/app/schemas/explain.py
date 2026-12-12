@@ -49,7 +49,9 @@ class ExplainGroupSummary(BaseModel):
 class ExplainAnalysisSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    test_id: Literal["independent_ttest", "descriptives", "one_way_anova"] = "independent_ttest"
+    test_id: Literal[
+        "independent_ttest", "descriptives", "one_way_anova", "paired_ttest"
+    ] = "independent_ttest"
     dependent_var: str
     grouping_var: str = ""
     group_order: list[str]
@@ -83,6 +85,11 @@ class ExplainResultsSummary(BaseModel):
     anova_df1: float | None = None
     anova_df2: float | None = None
     anova_p: float | None = None
+    paired_t: float | None = None
+    paired_df: float | None = None
+    paired_p: float | None = None
+    paired_mean_diff: float | None = None
+    paired_sd_diff: float | None = None
     welch_anova_f: float | None = None
     welch_anova_df2: float | None = None
     welch_anova_p: float | None = None

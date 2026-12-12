@@ -9,6 +9,8 @@ import { DescriptivesPane } from "./components/DescriptivesPane";
 import { DeveloperSettingsModal } from "./components/DeveloperSettingsModal";
 import { ExplainBubble } from "./components/ExplainBubble";
 import { LandingPage } from "./components/LandingPage";
+import { PairedTTestOptionsPanel } from "./components/PairedTTestOptionsPanel";
+import { PairedTTestPane } from "./components/PairedTTestPane";
 import { ResultsPane } from "./components/ResultsPane";
 import { SettingsModal } from "./components/SettingsModal";
 import { SplitPaneDivider } from "./components/SplitPaneDivider";
@@ -121,6 +123,7 @@ export function App({ initialEntered = false }: AppProps) {
         activeAnalysis: wsState.activeAnalysis,
         descriptivesResult: wsState.descriptivesResult,
         anovaResult: wsState.anovaResult,
+        pairedResult: wsState.pairedResult,
       },
       {
         audioEnabled: false,
@@ -239,6 +242,8 @@ export function App({ initialEntered = false }: AppProps) {
               <DescriptivesOptionsPanel />
             ) : activeAnalysis === "one_way_anova" ? (
               <AnovaOptionsPanel />
+            ) : activeAnalysis === "paired_ttest" ? (
+              <PairedTTestOptionsPanel />
             ) : (
               <TTestOptionsPanel />
             )}
@@ -271,6 +276,8 @@ export function App({ initialEntered = false }: AppProps) {
               <DescriptivesPane />
             ) : activeAnalysis === "one_way_anova" ? (
               <AnovaPane />
+            ) : activeAnalysis === "paired_ttest" ? (
+              <PairedTTestPane />
             ) : (
               <ResultsPane />
             )}

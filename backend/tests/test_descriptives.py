@@ -592,7 +592,7 @@ def test_explain_schema_remains_strict_for_descriptives() -> None:
     base = _descriptives_payload(
         "descriptives.stat.mean", "table_cell", "Mean", 1.0
     ).model_dump(mode="json")
-    base["analysis"]["test_id"] = "paired_ttest"
+    base["analysis"]["test_id"] = "chi_square"
     with pytest.raises(ValidationError):
         ExplainContextPayload.model_validate(base)
 

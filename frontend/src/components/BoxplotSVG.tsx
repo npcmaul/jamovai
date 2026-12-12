@@ -11,7 +11,7 @@ interface BoxplotSVGProps {
   groupLabels?: Record<string, string>;
   groupingIsNumeric?: boolean;
   varianceViolated: boolean;
-  explainPrefix?: "ttest" | "descriptives" | "anova";
+  explainPrefix?: "ttest" | "descriptives" | "anova" | "paired";
 }
 
 const WIDTH = 640;
@@ -92,7 +92,9 @@ export function BoxplotSVG({
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">Group Boxplot</h3>
+          <h3 className="text-sm font-semibold">
+            {explainPrefix === "paired" ? "Difference Boxplot" : "Group Boxplot"}
+          </h3>
           <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
             Distribution of{" "}
             <span style={{ color: "var(--ink-primary)" }} className="font-medium">

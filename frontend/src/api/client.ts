@@ -9,6 +9,8 @@ import type {
   DevStatusResponse,
   IndependentTTestRequest,
   IndependentTTestResponse,
+  PairedTTestRequest,
+  PairedTTestResponse,
   OneWayAnovaRequest,
   OneWayAnovaResponse,
   SettingsResponse,
@@ -125,6 +127,19 @@ export async function runIndependentTTest(
     signal,
   });
   return parseResponse<IndependentTTestResponse>(response);
+}
+
+export async function runPairedTTest(
+  request: PairedTTestRequest,
+  signal?: AbortSignal,
+): Promise<PairedTTestResponse> {
+  const response = await fetch("/api/analyze/paired-ttest", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+    signal,
+  });
+  return parseResponse<PairedTTestResponse>(response);
 }
 
 export async function runDescriptives(

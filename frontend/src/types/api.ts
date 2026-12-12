@@ -292,7 +292,11 @@ export interface IndependentTTestResponse {
   compute_ms: number;
 }
 
-export type AnalysisId = "descriptives" | "independent_ttest" | "one_way_anova";
+export type AnalysisId =
+  | "descriptives"
+  | "independent_ttest"
+  | "one_way_anova"
+  | "paired_ttest";
 
 export interface DescriptivesOptions {
   mean: boolean;
@@ -425,6 +429,64 @@ export interface OneWayAnovaResponse {
   descriptives: GroupDescriptives[];
   diagnostics: AnovaDiagnosticsResult;
   post_hoc: PostHocRow[];
+  boxplot_groups: BoxplotGroupData[] | null;
+  notes: string[];
+  python_syntax: string;
+  compute_ms: number;
+}
+
+export interface PairedTTestOptions {
+  student_t: boolean;
+  cohens_d: boolean;
+  shapiro_wilk: boolean;
+  descriptives: boolean;
+  boxplot: boolean;
+}
+
+export interface PairedTTestRequest {
+  dataset_id: string;
+  variable_1: string;
+  variable_2: string;
+  options: PairedTTestOptions;
+}
+
+export interface PairedTTestRow {
+  test_key: "student";
+  test_name: string;
+  statistic: number;
+  df: number;
+  p_value: number;
+  mean_diff: number;
+  sd_diff: number;
+  se_diff: number;
+  ci_low: number;
+  ci_high: number;
+  cohens_d: number | null;
+}
+
+export interface PairedTTestDiagnosticsResult {
+  shapiro_p: number | null;
+  normality_violated: boolean | null;
+}
+
+export interface PairedTTestAnalysisMetadata {
+  test_id: "paired_ttest";
+  dataset_id: string;
+  dataset_name: string;
+  variable_1: string;
+  variable_2: string;
+  n_total: number;
+  n_used: number;
+  n_missing: number;
+  options: PairedTTestOptions;
+}
+
+export interface PairedTTestResponse {
+  analysis: PairedTTestAnalysisMetadata;
+  ttest_rows: PairedTTestRow[];
+  assumptions: AssumptionsResult;
+  descriptives: GroupDescriptives[];
+  diagnostics: PairedTTestDiagnosticsResult;
   boxplot_groups: BoxplotGroupData[] | null;
   notes: string[];
   python_syntax: string;

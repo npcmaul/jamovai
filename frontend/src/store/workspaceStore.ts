@@ -9,6 +9,7 @@ import {
   runDescriptives,
   runIndependentTTest,
   runOneWayAnova,
+  runPairedTTest,
   updateDevSettings,
   uploadDatasetCsv,
 } from "../api/client";
@@ -25,6 +26,8 @@ import {
   type IndependentTTestOptions,
   type IndependentTTestResponse,
   type OneWayAnovaResponse,
+  type PairedTTestOptions,
+  type PairedTTestResponse,
   type PreviewCell,
   type PreviewRow,
   type SettingsUpdateRequest,
@@ -37,6 +40,14 @@ export const DEFAULT_TTEST_OPTIONS: IndependentTTestOptions = {
   levene: true,
   shapiro_wilk: true,
   cohens_d: true,
+  boxplot: true,
+};
+
+export const DEFAULT_PAIRED_OPTIONS: PairedTTestOptions = {
+  student_t: true,
+  cohens_d: true,
+  shapiro_wilk: true,
+  descriptives: true,
   boxplot: true,
 };
 
@@ -93,6 +104,17 @@ function pickDefaultVariables(columns: ColumnInfo[]): {
   return { dependentVar, groupingVar: pickGroupingCandidate(columns, dependentVar) };
 }
 
+function pickPairedVariables(columns: ColumnInfo[]): {
+  pairedVariable1: string;
+  pairedVariable2: string;
+} {
+  const numeric = columns.filter(isNumericOutcomeColumn);
+  return {
+    pairedVariable1: numeric[0]?.name ?? "",
+    pairedVariable2: numeric[1]?.name ?? "",
+  };
+}
+
 function reconcileSelectionsForColumns(
   columns: ColumnInfo[],
   state: {
@@ -100,12 +122,16 @@ function reconcileSelectionsForColumns(
     groupingVar: string;
     descriptivesVariables: string[];
     descriptivesSplitBy: string;
+    pairedVariable1: string;
+    pairedVariable2: string;
   },
 ): {
   dependentVar: string;
   groupingVar: string;
   descriptivesVariables: string[];
   descriptivesSplitBy: string;
+  pairedVariable1: string;
+  pairedVariable2: string;
 } {
   const colByName = new Map(columns.map((col) => [col.name, col]));
   const numericCols = columns.filter(isNumericOutcomeColumn);
@@ -131,7 +157,26 @@ function reconcileSelectionsForColumns(
       ? state.groupingVar
       : pickGroupingCandidate(columns, dependentVar);
 
-  return { dependentVar, groupingVar, descriptivesVariables, descriptivesSplitBy };
+  const pairedVariable1 = numericNames.has(state.pairedVariable1)
+    ? state.pairedVariable1
+    : (numericCols.find((col) => col.name !== state.pairedVariable2)?.name ??
+      numericCols[0]?.name ??
+      "");
+  const pairedVariable2 =
+    state.pairedVariable2 &&
+    colByName.has(state.pairedVariable2) &&
+    state.pairedVariable2 !== pairedVariable1
+      ? state.pairedVariable2
+      : (numericCols.find((col) => col.name !== pairedVariable1)?.name ?? "");
+
+  return {
+    dependentVar,
+    groupingVar,
+    descriptivesVariables,
+    descriptivesSplitBy,
+    pairedVariable1,
+    pairedVariable2,
+  };
 }
 
 function isAbortError(error: unknown): boolean {
@@ -150,6 +195,8 @@ let activeDescriptivesController: AbortController | null = null;
 let descriptivesRequestSeq = 0;
 let activeAnovaController: AbortController | null = null;
 let anovaRequestSeq = 0;
+let activePairedController: AbortController | null = null;
+let pairedRequestSeq = 0;
 let activeDatasetMutationController: AbortController | null = null;
 let datasetMutationQueue: Promise<void> = Promise.resolve();
 let pendingCellMutationCount = 0;
@@ -169,6 +216,10 @@ function cancelInFlightAnalyses(): void {
     activeAnovaController.abort();
     activeAnovaController = null;
   }
+  if (activePairedController) {
+    activePairedController.abort();
+    activePairedController = null;
+  }
   if (activeDatasetMutationController) {
     activeDatasetMutationController.abort();
     activeDatasetMutationController = null;
@@ -176,6 +227,7 @@ function cancelInFlightAnalyses(): void {
   analyzeRequestSeq += 1;
   descriptivesRequestSeq += 1;
   anovaRequestSeq += 1;
+  pairedRequestSeq += 1;
   datasetMutationGen += 1;
   pendingCellMutationCount = 0;
   pendingVariableMutationCount = 0;
@@ -261,6 +313,13 @@ export interface WorkspaceState {
   isAnovaRunning: boolean;
   anovaError: string | null;
 
+  pairedVariable1: string;
+  pairedVariable2: string;
+  pairedOptions: PairedTTestOptions;
+  pairedResult: PairedTTestResponse | null;
+  isPairedRunning: boolean;
+  pairedError: string | null;
+
   isSettingsOpen: boolean;
 
   devStatus: DevStatusResponse | null;
@@ -294,6 +353,10 @@ export interface WorkspaceState {
   setAnovaGroupingVar: (column: string) => void;
   toggleAnovaOption: (key: keyof AnovaOptions) => void;
   runAnovaAnalysis: () => Promise<void>;
+  setPairedVariable1: (column: string) => void;
+  setPairedVariable2: (column: string) => void;
+  togglePairedOption: (key: keyof PairedTTestOptions) => void;
+  runPairedAnalysis: () => Promise<void>;
   runActiveAnalysis: () => Promise<void>;
   openSettings: () => void;
   closeSettings: () => void;
@@ -333,6 +396,12 @@ const initialDataState = {
   anovaResult: null as OneWayAnovaResponse | null,
   isAnovaRunning: false,
   anovaError: null as string | null,
+  pairedVariable1: "",
+  pairedVariable2: "",
+  pairedOptions: { ...DEFAULT_PAIRED_OPTIONS },
+  pairedResult: null as PairedTTestResponse | null,
+  isPairedRunning: false,
+  pairedError: null as string | null,
   isSettingsOpen: false,
   devStatus: null as DevStatusResponse | null,
   devSettings: null as DevSettingsResponse | null,
@@ -392,6 +461,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       anovaResult: null,
       isAnovaRunning: false,
       anovaError: null,
+      pairedVariable1: "",
+      pairedVariable2: "",
+      pairedResult: null,
+      isPairedRunning: false,
+      pairedError: null,
       uploadError: null,
       isSavingCell: false,
       editError: null,
@@ -431,6 +505,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       anovaResult: null,
       isAnovaRunning: false,
       anovaError: null,
+      pairedResult: null,
+      isPairedRunning: false,
+      pairedError: null,
     });
     try {
       const preview = await fetchDatasetPreview(datasetId, 5000, controller.signal);
@@ -438,6 +515,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return;
       }
       const { dependentVar, groupingVar } = pickDefaultVariables(preview.dataset.columns);
+      const pairedDefaults = pickPairedVariables(preview.dataset.columns);
       set({
         activeDatasetId: preview.dataset.id,
         columns: preview.dataset.columns,
@@ -450,6 +528,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         descriptivesError: null,
         anovaResult: null,
         anovaError: null,
+        ...pairedDefaults,
+        pairedResult: null,
+        pairedError: null,
         isLoadingDataset: false,
       });
       await get().runActiveAnalysis();
@@ -466,6 +547,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         descriptivesResult: null,
         anovaError: message,
         anovaResult: null,
+        pairedError: message,
+        pairedResult: null,
       });
     }
   },
@@ -487,6 +570,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       datasetRequestSeq += 1;
       cancelInFlightAnalyses();
       const { dependentVar, groupingVar } = pickDefaultVariables(preview.dataset.columns);
+      const pairedDefaults = pickPairedVariables(preview.dataset.columns);
       set((state) => ({
         datasets: [...state.datasets, preview.dataset],
         activeDatasetId: preview.dataset.id,
@@ -505,6 +589,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         anovaResult: null,
         isAnovaRunning: false,
         anovaError: null,
+        ...pairedDefaults,
+        pairedResult: null,
+        isPairedRunning: false,
+        pairedError: null,
         isSavingCell: false,
         editError: null,
         editingVariableColumn: null,
@@ -558,6 +646,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             descriptivesResult:
               state.activeAnalysis === "descriptives" ? state.descriptivesResult : null,
             anovaResult: state.activeAnalysis === "one_way_anova" ? state.anovaResult : null,
+            pairedResult:
+              state.activeAnalysis === "paired_ttest" ? state.pairedResult : null,
             editError: null,
           };
         });
@@ -617,6 +707,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ),
             descriptivesSplitBy:
               state.descriptivesSplitBy === prevName ? nextName : state.descriptivesSplitBy,
+            pairedVariable1:
+              state.pairedVariable1 === prevName ? nextName : state.pairedVariable1,
+            pairedVariable2:
+              state.pairedVariable2 === prevName ? nextName : state.pairedVariable2,
           };
           const reconciled = reconcileSelectionsForColumns(response.dataset.columns, renamedState);
           return {
@@ -632,6 +726,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             descriptivesResult:
               state.activeAnalysis === "descriptives" ? state.descriptivesResult : null,
             anovaResult: state.activeAnalysis === "one_way_anova" ? state.anovaResult : null,
+            pairedResult:
+              state.activeAnalysis === "paired_ttest" ? state.pairedResult : null,
             variableError: null,
           };
         });
@@ -741,6 +837,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     if (analysis === "one_way_anova" && state.anovaResult === null && !state.isAnovaRunning) {
       void state.runAnovaAnalysis();
+    }
+    if (analysis === "paired_ttest" && state.pairedResult === null && !state.isPairedRunning) {
+      void state.runPairedAnalysis();
     }
   },
 
@@ -891,6 +990,77 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  setPairedVariable1: (column: string) => {
+    set({ pairedVariable1: column });
+    void get().runPairedAnalysis();
+  },
+
+  setPairedVariable2: (column: string) => {
+    set({ pairedVariable2: column });
+    void get().runPairedAnalysis();
+  },
+
+  togglePairedOption: (key: keyof PairedTTestOptions) => {
+    set((state) => ({
+      pairedOptions: {
+        ...state.pairedOptions,
+        [key]: !state.pairedOptions[key],
+      },
+    }));
+    void get().runPairedAnalysis();
+  },
+
+  runPairedAnalysis: async () => {
+    const { activeDatasetId, pairedVariable1, pairedVariable2, pairedOptions } = get();
+    if (!activeDatasetId || !pairedVariable1 || !pairedVariable2) {
+      if (activePairedController) {
+        activePairedController.abort();
+        activePairedController = null;
+      }
+      pairedRequestSeq += 1;
+      set({
+        pairedResult: null,
+        isPairedRunning: false,
+        pairedError:
+          activeDatasetId && (!pairedVariable1 || !pairedVariable2)
+            ? "Select two different numeric variables to pair."
+            : null,
+      });
+      return;
+    }
+
+    if (activePairedController) {
+      activePairedController.abort();
+    }
+    const controller = new AbortController();
+    activePairedController = controller;
+    const seq = ++pairedRequestSeq;
+
+    set({ isPairedRunning: true, pairedError: null });
+
+    try {
+      const response = await runPairedTTest(
+        {
+          dataset_id: activeDatasetId,
+          variable_1: pairedVariable1,
+          variable_2: pairedVariable2,
+          options: pairedOptions,
+        },
+        controller.signal,
+      );
+      if (seq !== pairedRequestSeq) {
+        return;
+      }
+      set({ pairedResult: response, isPairedRunning: false, pairedError: null });
+    } catch (error) {
+      if (isAbortError(error) || seq !== pairedRequestSeq) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : "Paired t-test failed.";
+      set({ pairedResult: null, isPairedRunning: false, pairedError: message });
+    }
+  },
+
   runActiveAnalysis: async () => {
     if (get().activeAnalysis === "descriptives") {
       set({ result: null });
@@ -900,6 +1070,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (get().activeAnalysis === "one_way_anova") {
       set({ result: null });
       await get().runAnovaAnalysis();
+      return;
+    }
+    if (get().activeAnalysis === "paired_ttest") {
+      set({ result: null });
+      await get().runPairedAnalysis();
       return;
     }
     await get().runAnalysis();
@@ -969,6 +1144,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     analyzeRequestSeq = 0;
     descriptivesRequestSeq = 0;
     anovaRequestSeq = 0;
+    pairedRequestSeq = 0;
     datasetMutationGen = 0;
     pendingCellMutationCount = 0;
     pendingVariableMutationCount = 0;
@@ -978,6 +1154,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       options: { ...DEFAULT_TTEST_OPTIONS },
       descriptivesOptions: { ...DEFAULT_DESCRIPTIVES_OPTIONS },
       anovaOptions: { ...DEFAULT_ANOVA_OPTIONS },
+      pairedOptions: { ...DEFAULT_PAIRED_OPTIONS },
     });
   },
 }));

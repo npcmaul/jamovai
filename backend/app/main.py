@@ -21,6 +21,7 @@ from app.schemas.dataset import (
     VariableUpdateResponse,
 )
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
+from app.schemas.paired_ttest import PairedTTestRequest, PairedTTestResponse
 from app.schemas.settings import (
     DevSettingsResponse,
     DevStatusResponse,
@@ -178,6 +179,18 @@ def create_app(
             )
         try:
             return engine.run_one_way_anova(record, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/analyze/paired-ttest", response_model=PairedTTestResponse)
+    def analyze_paired_ttest(payload: PairedTTestRequest) -> PairedTTestResponse:
+        record = registry.get(payload.dataset_id)
+        if record is None:
+            raise HTTPException(
+                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
+            )
+        try:
+            return engine.run_paired_ttest(record, payload)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
