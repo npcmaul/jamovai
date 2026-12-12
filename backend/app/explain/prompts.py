@@ -32,6 +32,16 @@ DESCRIPTIVES_RULE = (
     "per group, with n, mean, sd, median) and target.value when present."
 )
 
+ANOVA_RULE = (
+    "ONE-WAY ANOVA CONTEXT: The clicked element belongs to a One-Way ANOVA comparing the mean "
+    "of one numeric outcome across two or more groups. Explain the between-group signal versus "
+    "the within-group spread. Never mention Student's t-test, Welch's t-test, or Cohen's d; "
+    "Welch's F is an ANOVA statistic, not a t-test. Read the live numbers from analysis.groups, "
+    "results_summary (anova_f, anova_p, eta_sq, omega_sq, welch_anova_f, welch_anova_p), "
+    "diagnostics, and target.value when present. When equal_variance_violated is true, direct "
+    "the learner to Welch's F row instead of the classic F row."
+)
+
 
 def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     """Build compact (system_prompt, user_prompt) using ONLY structured summary stats."""
@@ -41,6 +51,7 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     ) or (payload.refinement_direction == "simpler" and payload.revision_step >= 2)
 
     is_descriptives = payload.analysis is not None and payload.analysis.test_id == "descriptives"
+    is_anova = payload.analysis is not None and payload.analysis.test_id == "one_way_anova"
 
     is_simplifying = (
         is_eli5
@@ -65,6 +76,13 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
 
     if is_descriptives:
         directives.append(DESCRIPTIVES_RULE)
+    elif is_anova:
+        directives.append(ANOVA_RULE)
+        if is_eli5:
+            directives.append(
+                "Kid-friendly ANOVA rule: if the teams spread out unevenly, simply say to trust "
+                "the fairer overall check instead of the classic one."
+            )
     elif is_eli5:
         directives.append(
             "Kid-friendly safety rule: if one team's scores bounce around wildly compared to the "
@@ -132,6 +150,13 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             "definition or formula of the clicked statistic, its sensitivity to outliers and "
             "skew, and how sample size affects it, using the JSON."
         )
+    elif payload.refinement_direction == "technical" and is_anova:
+        directives.append(
+            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
+            "Step up in technical precision beyond previous_explanation. Include the F ratio's "
+            "between-group and within-group mean squares, numerator and denominator degrees of "
+            "freedom, eta-squared versus omega-squared bias, and Welch's F when spreads differ."
+        )
     elif payload.refinement_direction == "technical":
         directives.append(
             f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
@@ -197,6 +222,23 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
                 "a Shapiro-Wilk, mean, or spread statistic, mention in plain words that the "
                 "scores depart from a bell shape and the median and IQR may describe the group "
                 "better."
+            )
+    elif (
+        payload.diagnostics is not None
+        and payload.diagnostics.normality_violated is True
+        and is_anova
+    ):
+        if is_eli5:
+            directives.append(
+                "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly instead of making a "
+                "smooth hill, so mention checking the team ranking without assuming a neat shape."
+            )
+        else:
+            directives.append(
+                "ACTIVE NORMALITY NOTE: at least one Shapiro-Wilk result is below .05 "
+                f"(shapiro_p_min={payload.diagnostics.shapiro_p_min}). Mention in plain words "
+                "that the scores depart from a bell shape and suggest a Kruskal-Wallis check as "
+                "a shape-free alternative."
             )
     elif payload.diagnostics is not None and payload.diagnostics.normality_violated is True:
         if is_eli5:

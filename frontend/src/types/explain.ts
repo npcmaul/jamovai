@@ -32,7 +32,7 @@ export interface ExplainGroupSummary {
 }
 
 export interface ExplainAnalysisSummary {
-  test_id: "independent_ttest" | "descriptives";
+  test_id: "independent_ttest" | "descriptives" | "one_way_anova";
   dependent_var: string;
   grouping_var: string;
   group_order: string[];
@@ -47,7 +47,7 @@ export interface ExplainDiagnosticsSummary {
   equal_variance_violated?: boolean | null;
   shapiro_p_min?: number | null;
   normality_violated?: boolean | null;
-  recommended_test?: "student" | "welch" | null;
+  recommended_test?: "student" | "welch" | "fisher" | null;
 }
 
 export interface ExplainResultsSummary {
@@ -58,6 +58,15 @@ export interface ExplainResultsSummary {
   welch_df?: number | null;
   welch_p?: number | null;
   cohens_d?: number | null;
+  anova_f?: number | null;
+  anova_df1?: number | null;
+  anova_df2?: number | null;
+  anova_p?: number | null;
+  welch_anova_f?: number | null;
+  welch_anova_df2?: number | null;
+  welch_anova_p?: number | null;
+  eta_sq?: number | null;
+  omega_sq?: number | null;
 }
 
 export interface ExplainContextPayload {

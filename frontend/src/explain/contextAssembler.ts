@@ -3,6 +3,7 @@ import type {
   DescriptivesResponse,
   IndependentTTestOptions,
   IndependentTTestResponse,
+  OneWayAnovaResponse,
 } from "../types/api";
 import type {
   ComprehensionTier,
@@ -189,6 +190,7 @@ export interface WorkspaceExplainSnapshot {
   options: IndependentTTestOptions;
   activeAnalysis?: AnalysisId;
   descriptivesResult?: DescriptivesResponse | null;
+  anovaResult?: OneWayAnovaResponse | null;
 }
 
 export interface AssembleExplainOptions {
@@ -252,6 +254,56 @@ function summarizeDescriptives(
   };
 }
 
+function summarizeAnova(res: OneWayAnovaResponse): {
+  analysis: ExplainAnalysisSummary;
+  diagnostics: ExplainDiagnosticsSummary;
+  resultsSummary: ExplainResultsSummary;
+} {
+  const optionsEnabled = (Object.entries(res.analysis.options) as [string, boolean][])
+    .filter(([, enabled]) => enabled)
+    .map(([key]) => key);
+
+  const fisherRow = res.anova_rows.find((row) => row.test_key === "fisher");
+  const welchRow = res.anova_rows.find((row) => row.test_key === "welch");
+
+  return {
+    analysis: {
+      test_id: "one_way_anova",
+      dependent_var: res.analysis.dependent_var,
+      grouping_var: res.analysis.grouping_var,
+      group_order: [...res.analysis.group_order],
+      n_used: res.analysis.n_used,
+      n_missing: res.analysis.n_missing,
+      groups: res.descriptives.map((group) => ({
+        name: group.name,
+        n: group.n,
+        mean: group.mean,
+        sd: group.sd,
+        median: group.median,
+      })),
+      options_enabled: optionsEnabled,
+    },
+    diagnostics: {
+      levene_p: res.diagnostics.levene_p,
+      equal_variance_violated: res.diagnostics.equal_variance_violated,
+      shapiro_p_min: res.diagnostics.shapiro_p_min,
+      normality_violated: res.diagnostics.normality_violated,
+      recommended_test: res.diagnostics.recommended_test,
+    },
+    resultsSummary: {
+      anova_f: fisherRow?.f ?? null,
+      anova_df1: fisherRow?.df1 ?? null,
+      anova_df2: fisherRow?.df2 ?? null,
+      anova_p: fisherRow?.p_value ?? null,
+      welch_anova_f: welchRow?.f ?? null,
+      welch_anova_df2: welchRow?.df2 ?? null,
+      welch_anova_p: welchRow?.p_value ?? null,
+      eta_sq: fisherRow?.eta_sq ?? null,
+      omega_sq: fisherRow?.omega_sq ?? null,
+    },
+  };
+}
+
 /**
  * Assemble a strict, privacy-safe ExplainContextPayload from canonical store summaries.
  * NEVER reads previewRows or any raw per-observation dataset rows.
@@ -272,7 +324,9 @@ export function assembleExplainPayload(
   const datasetLoaded =
     snapshot.activeDatasetId !== undefined
       ? snapshot.activeDatasetId !== null
-      : res !== null || (snapshot.descriptivesResult ?? null) !== null;
+      : res !== null ||
+        (snapshot.descriptivesResult ?? null) !== null ||
+        (snapshot.anovaResult ?? null) !== null;
 
   const payload: ExplainContextPayload = {
     request_id: requestId,
@@ -297,6 +351,18 @@ export function assembleExplainPayload(
       payload.analysis = summary.analysis;
       payload.diagnostics = summary.diagnostics;
     }
+    return payload;
+  }
+
+  if (snapshot.activeAnalysis === "one_way_anova") {
+    const anova = snapshot.anovaResult ?? null;
+    if (!datasetLoaded || !anova) {
+      return payload;
+    }
+    const summary = summarizeAnova(anova);
+    payload.analysis = summary.analysis;
+    payload.diagnostics = summary.diagnostics;
+    payload.results_summary = summary.resultsSummary;
     return payload;
   }
 

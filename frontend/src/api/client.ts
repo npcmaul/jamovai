@@ -9,6 +9,8 @@ import type {
   DevStatusResponse,
   IndependentTTestRequest,
   IndependentTTestResponse,
+  OneWayAnovaRequest,
+  OneWayAnovaResponse,
   SettingsResponse,
   SettingsUpdateRequest,
   VariableUpdateRequest,
@@ -136,6 +138,19 @@ export async function runDescriptives(
     signal,
   });
   return parseResponse<DescriptivesResponse>(response);
+}
+
+export async function runOneWayAnova(
+  request: OneWayAnovaRequest,
+  signal?: AbortSignal,
+): Promise<OneWayAnovaResponse> {
+  const response = await fetch("/api/analyze/one-way-anova", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+    signal,
+  });
+  return parseResponse<OneWayAnovaResponse>(response);
 }
 
 export async function fetchSettings(signal?: AbortSignal): Promise<SettingsResponse> {

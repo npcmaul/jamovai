@@ -9,6 +9,7 @@ from typing import Protocol
 import numpy as np
 from scipy import stats as scipy_stats
 
+from app.schemas.anova import OneWayAnovaRequest, OneWayAnovaResponse
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.stats import (
     AnalysisMetadata,
@@ -22,6 +23,7 @@ from app.schemas.stats import (
     ShapiroResult,
     TTestRow,
 )
+from app.stats.anova import compute_one_way_anova
 from app.stats.datasets import DatasetRecord
 from app.stats.descriptives import compute_descriptives
 from app.stats.primitives import (
@@ -48,6 +50,12 @@ class StatsEngine(Protocol):
         request: DescriptivesRequest,
     ) -> DescriptivesResponse: ...
 
+    def run_one_way_anova(
+        self,
+        dataset: DatasetRecord,
+        request: OneWayAnovaRequest,
+    ) -> OneWayAnovaResponse: ...
+
 
 class SciPyStatsEngine:
     """Fast local SciPy/NumPy implementation of StatsEngine."""
@@ -58,6 +66,13 @@ class SciPyStatsEngine:
         request: DescriptivesRequest,
     ) -> DescriptivesResponse:
         return compute_descriptives(dataset, request)
+
+    def run_one_way_anova(
+        self,
+        dataset: DatasetRecord,
+        request: OneWayAnovaRequest,
+    ) -> OneWayAnovaResponse:
+        return compute_one_way_anova(dataset, request)
 
     def run_independent_ttest(
         self,

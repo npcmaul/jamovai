@@ -1,6 +1,8 @@
 import { PanelLeftClose } from "lucide-react";
 import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from "react";
 import { AnalysisRibbon } from "./components/AnalysisRibbon";
+import { AnovaOptionsPanel } from "./components/AnovaOptionsPanel";
+import { AnovaPane } from "./components/AnovaPane";
 import { DatasetPanel } from "./components/DatasetPanel";
 import { DescriptivesOptionsPanel } from "./components/DescriptivesOptionsPanel";
 import { DescriptivesPane } from "./components/DescriptivesPane";
@@ -118,6 +120,7 @@ export function App({ initialEntered = false }: AppProps) {
         options: wsState.options,
         activeAnalysis: wsState.activeAnalysis,
         descriptivesResult: wsState.descriptivesResult,
+        anovaResult: wsState.anovaResult,
       },
       {
         audioEnabled: false,
@@ -234,6 +237,8 @@ export function App({ initialEntered = false }: AppProps) {
             <DatasetPanel />
             {activeAnalysis === "descriptives" ? (
               <DescriptivesOptionsPanel />
+            ) : activeAnalysis === "one_way_anova" ? (
+              <AnovaOptionsPanel />
             ) : (
               <TTestOptionsPanel />
             )}
@@ -262,7 +267,13 @@ export function App({ initialEntered = false }: AppProps) {
           className="document-scroll min-w-0 flex-1 px-6 py-6 sm:px-10 sm:py-8 lg:h-full lg:overflow-y-auto lg:overscroll-contain"
         >
           <div className={sidebarCollapsed ? "mx-auto w-full max-w-[1200px]" : "mx-auto w-full max-w-[920px]"}>
-            {activeAnalysis === "descriptives" ? <DescriptivesPane /> : <ResultsPane />}
+            {activeAnalysis === "descriptives" ? (
+              <DescriptivesPane />
+            ) : activeAnalysis === "one_way_anova" ? (
+              <AnovaPane />
+            ) : (
+              <ResultsPane />
+            )}
           </div>
         </section>
       </main>

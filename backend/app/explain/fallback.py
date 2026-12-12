@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.explain.anova_fallback import build_anova_fallback
 from app.explain.cache import SEED_STATIC_CONCEPTS
 from app.explain.descriptives_fallback import build_descriptives_fallback
 from app.schemas.explain import ExplainContextPayload, ExplanationDepth
@@ -811,6 +812,9 @@ def build_context_aware_fallback(payload: ExplainContextPayload) -> str:
 
     if payload.analysis.test_id == "descriptives":
         return build_descriptives_fallback(payload, depth)
+
+    if payload.analysis.test_id == "one_way_anova":
+        return build_anova_fallback(payload, depth)
 
     if target_id == "ttest.option.student_t":
         return _explain_student_option(payload, depth)

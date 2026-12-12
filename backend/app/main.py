@@ -11,6 +11,7 @@ from app.config import MAX_UPLOAD_BYTES, SettingsStore
 from app.explain.cache import StaticConceptCache
 from app.explain.service import handle_explain_websocket
 from app.llm.client import LLMClient, OpenAICompatibleLLMClient
+from app.schemas.anova import OneWayAnovaRequest, OneWayAnovaResponse
 from app.schemas.dataset import (
     DatasetCellUpdateRequest,
     DatasetCellUpdateResponse,
@@ -165,6 +166,18 @@ def create_app(
             )
         try:
             return engine.run_descriptives(record, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/analyze/one-way-anova", response_model=OneWayAnovaResponse)
+    def analyze_one_way_anova(payload: OneWayAnovaRequest) -> OneWayAnovaResponse:
+        record = registry.get(payload.dataset_id)
+        if record is None:
+            raise HTTPException(
+                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
+            )
+        try:
+            return engine.run_one_way_anova(record, payload)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

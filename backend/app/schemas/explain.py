@@ -49,7 +49,7 @@ class ExplainGroupSummary(BaseModel):
 class ExplainAnalysisSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    test_id: Literal["independent_ttest", "descriptives"] = "independent_ttest"
+    test_id: Literal["independent_ttest", "descriptives", "one_way_anova"] = "independent_ttest"
     dependent_var: str
     grouping_var: str = ""
     group_order: list[str]
@@ -66,7 +66,7 @@ class ExplainDiagnosticsSummary(BaseModel):
     equal_variance_violated: bool | None = None
     shapiro_p_min: float | None = None
     normality_violated: bool | None = None
-    recommended_test: Literal["student", "welch"] | None = None
+    recommended_test: Literal["student", "welch", "fisher"] | None = None
 
 
 class ExplainResultsSummary(BaseModel):
@@ -79,6 +79,15 @@ class ExplainResultsSummary(BaseModel):
     welch_df: float | None = None
     welch_p: float | None = None
     cohens_d: float | None = None
+    anova_f: float | None = None
+    anova_df1: float | None = None
+    anova_df2: float | None = None
+    anova_p: float | None = None
+    welch_anova_f: float | None = None
+    welch_anova_df2: float | None = None
+    welch_anova_p: float | None = None
+    eta_sq: float | None = None
+    omega_sq: float | None = None
 
 
 class ExplainContextPayload(BaseModel):

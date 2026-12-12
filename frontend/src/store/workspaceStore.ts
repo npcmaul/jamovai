@@ -8,12 +8,14 @@ import {
   patchDatasetVariable,
   runDescriptives,
   runIndependentTTest,
+  runOneWayAnova,
   updateDevSettings,
   uploadDatasetCsv,
 } from "../api/client";
 import {
   isNumericOutcomeColumn,
   type AnalysisId,
+  type AnovaOptions,
   type ColumnInfo,
   type DatasetSummary,
   type DescriptivesOptions,
@@ -22,6 +24,7 @@ import {
   type DevStatusResponse,
   type IndependentTTestOptions,
   type IndependentTTestResponse,
+  type OneWayAnovaResponse,
   type PreviewCell,
   type PreviewRow,
   type SettingsUpdateRequest,
@@ -48,6 +51,17 @@ export const DEFAULT_DESCRIPTIVES_OPTIONS: DescriptivesOptions = {
   iqr: false,
   shapiro_wilk: true,
   boxplot: true,
+};
+
+export const DEFAULT_ANOVA_OPTIONS: AnovaOptions = {
+  fisher: true,
+  welch: true,
+  effect_size: true,
+  levene: true,
+  shapiro_wilk: true,
+  tukey: false,
+  games_howell: false,
+  boxplot: false,
 };
 
 const DEFAULT_DESCRIPTIVES_VARIABLE_LIMIT = 6;
@@ -134,6 +148,8 @@ let activeDatasetController: AbortController | null = null;
 let datasetRequestSeq = 0;
 let activeDescriptivesController: AbortController | null = null;
 let descriptivesRequestSeq = 0;
+let activeAnovaController: AbortController | null = null;
+let anovaRequestSeq = 0;
 let activeDatasetMutationController: AbortController | null = null;
 let datasetMutationQueue: Promise<void> = Promise.resolve();
 let pendingCellMutationCount = 0;
@@ -149,12 +165,17 @@ function cancelInFlightAnalyses(): void {
     activeDescriptivesController.abort();
     activeDescriptivesController = null;
   }
+  if (activeAnovaController) {
+    activeAnovaController.abort();
+    activeAnovaController = null;
+  }
   if (activeDatasetMutationController) {
     activeDatasetMutationController.abort();
     activeDatasetMutationController = null;
   }
   analyzeRequestSeq += 1;
   descriptivesRequestSeq += 1;
+  anovaRequestSeq += 1;
   datasetMutationGen += 1;
   pendingCellMutationCount = 0;
   pendingVariableMutationCount = 0;
@@ -235,6 +256,11 @@ export interface WorkspaceState {
   isDescribing: boolean;
   descriptivesError: string | null;
 
+  anovaOptions: AnovaOptions;
+  anovaResult: OneWayAnovaResponse | null;
+  isAnovaRunning: boolean;
+  anovaError: string | null;
+
   isSettingsOpen: boolean;
 
   devStatus: DevStatusResponse | null;
@@ -264,6 +290,10 @@ export interface WorkspaceState {
   setDescriptivesSplitBy: (column: string) => void;
   toggleDescriptivesOption: (key: keyof DescriptivesOptions) => void;
   runDescriptivesAnalysis: () => Promise<void>;
+  setAnovaDependentVar: (column: string) => void;
+  setAnovaGroupingVar: (column: string) => void;
+  toggleAnovaOption: (key: keyof AnovaOptions) => void;
+  runAnovaAnalysis: () => Promise<void>;
   runActiveAnalysis: () => Promise<void>;
   openSettings: () => void;
   closeSettings: () => void;
@@ -299,6 +329,10 @@ const initialDataState = {
   descriptivesResult: null as DescriptivesResponse | null,
   isDescribing: false,
   descriptivesError: null as string | null,
+  anovaOptions: { ...DEFAULT_ANOVA_OPTIONS },
+  anovaResult: null as OneWayAnovaResponse | null,
+  isAnovaRunning: false,
+  anovaError: null as string | null,
   isSettingsOpen: false,
   devStatus: null as DevStatusResponse | null,
   devSettings: null as DevSettingsResponse | null,
@@ -355,6 +389,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       descriptivesResult: null,
       isDescribing: false,
       descriptivesError: null,
+      anovaResult: null,
+      isAnovaRunning: false,
+      anovaError: null,
       uploadError: null,
       isSavingCell: false,
       editError: null,
@@ -391,6 +428,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       descriptivesResult: null,
       isDescribing: false,
       descriptivesError: null,
+      anovaResult: null,
+      isAnovaRunning: false,
+      anovaError: null,
     });
     try {
       const preview = await fetchDatasetPreview(datasetId, 5000, controller.signal);
@@ -408,6 +448,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         descriptivesSplitBy: "",
         descriptivesResult: null,
         descriptivesError: null,
+        anovaResult: null,
+        anovaError: null,
         isLoadingDataset: false,
       });
       await get().runActiveAnalysis();
@@ -422,12 +464,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         result: null,
         descriptivesError: message,
         descriptivesResult: null,
+        anovaError: message,
+        anovaResult: null,
       });
     }
   },
 
   uploadCsv: async (file: File) => {
-    set({ isLoadingDataset: true, uploadError: null, analyzeError: null, descriptivesError: null });
+    set({
+      isLoadingDataset: true,
+      uploadError: null,
+      analyzeError: null,
+      descriptivesError: null,
+      anovaError: null,
+    });
     try {
       const preview = await uploadDatasetCsv(file);
       if (activeDatasetController) {
@@ -452,6 +502,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         descriptivesResult: null,
         isDescribing: false,
         descriptivesError: null,
+        anovaResult: null,
+        isAnovaRunning: false,
+        anovaError: null,
         isSavingCell: false,
         editError: null,
         editingVariableColumn: null,
@@ -501,9 +554,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
               ds.id === response.dataset.id ? response.dataset : ds,
             ),
             ...reconciled,
-            result: state.activeAnalysis === "descriptives" ? null : state.result,
+            result: state.activeAnalysis === "independent_ttest" ? state.result : null,
             descriptivesResult:
-              state.activeAnalysis === "independent_ttest" ? null : state.descriptivesResult,
+              state.activeAnalysis === "descriptives" ? state.descriptivesResult : null,
+            anovaResult: state.activeAnalysis === "one_way_anova" ? state.anovaResult : null,
             editError: null,
           };
         });
@@ -574,9 +628,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ...reconciled,
             editingVariableColumn:
               state.editingVariableColumn === prevName ? null : state.editingVariableColumn,
-            result: state.activeAnalysis === "descriptives" ? null : state.result,
+            result: state.activeAnalysis === "independent_ttest" ? state.result : null,
             descriptivesResult:
-              state.activeAnalysis === "independent_ttest" ? null : state.descriptivesResult,
+              state.activeAnalysis === "descriptives" ? state.descriptivesResult : null,
+            anovaResult: state.activeAnalysis === "one_way_anova" ? state.anovaResult : null,
             variableError: null,
           };
         });
@@ -684,6 +739,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (analysis === "independent_ttest" && state.result === null && !state.isAnalyzing) {
       void state.runAnalysis();
     }
+    if (analysis === "one_way_anova" && state.anovaResult === null && !state.isAnovaRunning) {
+      void state.runAnovaAnalysis();
+    }
   },
 
   toggleDescriptivesVariable: (column: string) => {
@@ -762,10 +820,86 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  setAnovaDependentVar: (column: string) => {
+    set({ dependentVar: column });
+    void get().runAnovaAnalysis();
+  },
+
+  setAnovaGroupingVar: (column: string) => {
+    set({ groupingVar: column });
+    void get().runAnovaAnalysis();
+  },
+
+  toggleAnovaOption: (key: keyof AnovaOptions) => {
+    set((state) => ({
+      anovaOptions: {
+        ...state.anovaOptions,
+        [key]: !state.anovaOptions[key],
+      },
+    }));
+    void get().runAnovaAnalysis();
+  },
+
+  runAnovaAnalysis: async () => {
+    const { activeDatasetId, dependentVar, groupingVar, anovaOptions } = get();
+    if (!activeDatasetId || !dependentVar || !groupingVar) {
+      if (activeAnovaController) {
+        activeAnovaController.abort();
+        activeAnovaController = null;
+      }
+      anovaRequestSeq += 1;
+      set({
+        anovaResult: null,
+        isAnovaRunning: false,
+        anovaError:
+          activeDatasetId && (!dependentVar || !groupingVar)
+            ? "Select a numeric dependent variable and a grouping variable."
+            : null,
+      });
+      return;
+    }
+
+    if (activeAnovaController) {
+      activeAnovaController.abort();
+    }
+    const controller = new AbortController();
+    activeAnovaController = controller;
+    const seq = ++anovaRequestSeq;
+
+    set({ isAnovaRunning: true, anovaError: null });
+
+    try {
+      const response = await runOneWayAnova(
+        {
+          dataset_id: activeDatasetId,
+          dependent_var: dependentVar,
+          grouping_var: groupingVar,
+          options: anovaOptions,
+        },
+        controller.signal,
+      );
+      if (seq !== anovaRequestSeq) {
+        return;
+      }
+      set({ anovaResult: response, isAnovaRunning: false, anovaError: null });
+    } catch (error) {
+      if (isAbortError(error) || seq !== anovaRequestSeq) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : "One-Way ANOVA failed.";
+      set({ anovaResult: null, isAnovaRunning: false, anovaError: message });
+    }
+  },
+
   runActiveAnalysis: async () => {
     if (get().activeAnalysis === "descriptives") {
       set({ result: null });
       await get().runDescriptivesAnalysis();
+      return;
+    }
+    if (get().activeAnalysis === "one_way_anova") {
+      set({ result: null });
+      await get().runAnovaAnalysis();
       return;
     }
     await get().runAnalysis();
@@ -834,6 +968,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     cancelInFlightAnalyses();
     analyzeRequestSeq = 0;
     descriptivesRequestSeq = 0;
+    anovaRequestSeq = 0;
     datasetMutationGen = 0;
     pendingCellMutationCount = 0;
     pendingVariableMutationCount = 0;
@@ -842,6 +977,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       ...initialDataState,
       options: { ...DEFAULT_TTEST_OPTIONS },
       descriptivesOptions: { ...DEFAULT_DESCRIPTIVES_OPTIONS },
+      anovaOptions: { ...DEFAULT_ANOVA_OPTIONS },
     });
   },
 }));

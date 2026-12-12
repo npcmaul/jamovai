@@ -11,7 +11,7 @@ interface BoxplotSVGProps {
   groupLabels?: Record<string, string>;
   groupingIsNumeric?: boolean;
   varianceViolated: boolean;
-  explainPrefix?: "ttest" | "descriptives";
+  explainPrefix?: "ttest" | "descriptives" | "anova";
 }
 
 const WIDTH = 640;
@@ -82,7 +82,9 @@ export function BoxplotSVG({
   return (
     <section
       data-explain-section="Group Boxplot"
-      data-explain-variable={explainPrefix === "descriptives" ? dependentVar : undefined}
+      data-explain-variable={
+        explainPrefix === "descriptives" || explainPrefix === "anova" ? dependentVar : undefined
+      }
       style={{
         borderColor: "var(--divider-workspace)",
       }}

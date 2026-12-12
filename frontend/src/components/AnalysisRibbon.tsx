@@ -15,6 +15,7 @@ interface AnalysisRibbonProps {
 const RIBBON_GROUPS: RibbonGroup[] = [
   { title: "Exploration", items: [{ id: "descriptives", label: "Descriptives" }] },
   { title: "T-Tests", items: [{ id: "independent_ttest", label: "Independent Samples" }] },
+  { title: "ANOVA", items: [{ id: "one_way_anova", label: "One-Way" }] },
 ];
 
 export function AnalysisRibbon({

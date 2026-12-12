@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app.schemas.anova import OneWayAnovaOptions
 from app.schemas.descriptives import DescriptivesOptions
 from app.schemas.stats import IndependentTTestOptions
 
@@ -295,6 +296,215 @@ def generate_independent_ttest_syntax(
                 "    print(",
                 "        f'Boxplot {label}: Q1={q1:.2f}, median={med:.2f}, Q3={q3:.2f}, '",
                 "        f'whiskers=[{inliers.min():.2f}, {inliers.max():.2f}], outliers={n_out}'",
+                "    )",
+            ]
+        )
+
+    return "\n".join(lines) + "\n"
+
+
+def generate_one_way_anova_syntax(
+    *,
+    dataset_name: str,
+    dependent_var: str,
+    grouping_var: str,
+    group_order: list[str],
+    options: OneWayAnovaOptions,
+    grouping_is_numeric: bool = False,
+    column_renames: dict[str, str] | None = None,
+    variable_labels: dict[str, str] | None = None,
+    value_labels: dict[str, dict[str, str]] | None = None,
+    measure_types: dict[str, str] | None = None,
+) -> str:
+    dep_label = (variable_labels or {}).get(dependent_var, dependent_var)
+    grp_label = (variable_labels or {}).get(grouping_var, grouping_var)
+    grp_value_map = (value_labels or {}).get(grouping_var, {})
+    group_labels = {name: grp_value_map.get(name, name) for name in group_order}
+    metadata_lines = _metadata_header_lines(
+        variable_labels=variable_labels,
+        value_labels=value_labels,
+        measure_types=measure_types,
+    )
+
+    lines: list[str] = [
+        "# JamovAI - Reproducible One-Way ANOVA (Python)",
+        "import csv",
+        "import math",
+        "import sys",
+        "from itertools import combinations",
+        "import numpy as np",
+        "from scipy import stats",
+        "",
+        f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
+        f"DEPENDENT_VAR = {dependent_var!r}",
+        f"GROUPING_VAR = {grouping_var!r}",
+        f"GROUPING_NUMERIC = {grouping_is_numeric!r}",
+        f"GROUPS = {list(group_order)!r}",
+        f"GROUP_LABELS = {group_labels!r}",
+        f"DEP_LABEL = {dep_label!r}",
+        f"GRP_LABEL = {grp_label!r}",
+        *metadata_lines,
+        "",
+        *_csv_preamble_lines("GROUPING_NUMERIC", column_renames=column_renames),
+        "",
+        "grouped = {name: [] for name in GROUPS}",
+        "for row in rows:",
+        "    grp = group_key(row.get(GROUPING_VAR))",
+        "    val = to_number(row.get(DEPENDENT_VAR))",
+        "    if grp in grouped and val is not None:",
+        "        grouped[grp].append(val)",
+        "",
+        "arrays = [np.asarray(grouped[name], dtype=np.float64) for name in GROUPS]",
+        "k = len(arrays)",
+        "n_total = sum(a.size for a in arrays)",
+        "grand_mean = float(np.concatenate(arrays).mean())",
+        "ss_between = sum(a.size * (a.mean() - grand_mean) ** 2 for a in arrays)",
+        "ss_within = sum(((a - a.mean()) ** 2).sum() for a in arrays)",
+        "df1, df2 = k - 1, n_total - k",
+        "ms_within = ss_within / df2",
+        "",
+        "print(f'Group Descriptives ({DEP_LABEL} by {GRP_LABEL}):')",
+        "for name, a in zip(GROUPS, arrays):",
+        "    print(",
+        "        f'  {GROUP_LABELS[name]}: n={a.size}, mean={a.mean():.3f}, '",
+        "        f'sd={a.std(ddof=1):.3f}'",
+        "    )",
+    ]
+
+    if options.fisher:
+        lines.extend(
+            [
+                "",
+                "# Fisher's one-way ANOVA (equal variances assumed)",
+                "fisher = stats.f_oneway(*arrays)",
+                "print(f\"Fisher's F: F={fisher.statistic:.3f}, df=({df1}, {df2}), \"",
+                "      f'p={fisher.pvalue:.5f}')",
+            ]
+        )
+
+    if options.effect_size:
+        lines.extend(
+            [
+                "",
+                "# Effect sizes (eta squared and omega squared)",
+                "ss_total = ss_between + ss_within",
+                "eta_sq = ss_between / ss_total if ss_total > 0 else 0.0",
+                "omega_sq = (ss_between - df1 * ms_within) / (ss_total + ms_within) "
+                "if ss_total > 0 else 0.0",
+                "print(f'eta squared: {eta_sq:.3f}, omega squared: {omega_sq:.3f}')",
+            ]
+        )
+
+    if options.welch:
+        lines.extend(
+            [
+                "",
+                "# Welch's one-way ANOVA (unequal variances robust)",
+                "ns = np.asarray([a.size for a in arrays], dtype=np.float64)",
+                "means = np.asarray([a.mean() for a in arrays])",
+                "variances = np.asarray([a.var(ddof=1) for a in arrays])",
+                "if np.all(variances > 0):",
+                "    w = ns / variances",
+                "    w_mean = (w * means).sum() / w.sum()",
+                "    lam = ((1 - w / w.sum()) ** 2 / (ns - 1)).sum()",
+                "    welch_f = ((w * (means - w_mean) ** 2).sum() / (k - 1)) / (",
+                "        1 + 2 * (k - 2) * lam / (k**2 - 1)",
+                "    )",
+                "    welch_df2 = (k**2 - 1) / (3 * lam)",
+                "    welch_p = stats.f.sf(welch_f, k - 1, welch_df2)",
+                "    print(f\"Welch's F: F={welch_f:.3f}, df=({k - 1}, {welch_df2:.2f}), \"",
+                "          f'p={welch_p:.5f}')",
+                "else:",
+                "    print(\"Welch's F: NA (a group has zero variance)\")",
+            ]
+        )
+
+    if options.levene:
+        lines.extend(
+            [
+                "",
+                "# Homogeneity of variances (classic Levene's test, center='mean')",
+                "lev = stats.levene(*arrays, center='mean')",
+                "print(f'Levene (mean): F={lev.statistic:.3f}, df=({df1}, {df2}), "
+                "p={lev.pvalue:.5f}')",
+            ]
+        )
+
+    if options.shapiro_wilk:
+        lines.extend(
+            [
+                "",
+                "# Normality test (Shapiro-Wilk on pooled residuals + each group with n >= 3)",
+                "residuals = np.concatenate([a - a.mean() for a in arrays])",
+                "sh_res = stats.shapiro(residuals)",
+                "print(f'Shapiro-Wilk residuals: W={sh_res.statistic:.3f}, p={sh_res.pvalue:.5f}')",
+                "for name, a in zip(GROUPS, arrays):",
+                "    if a.size >= 3 and np.ptp(a) > 0:",
+                "        sh = stats.shapiro(a)",
+                "        print(",
+                "            f'Shapiro-Wilk {GROUP_LABELS[name]}: '",
+                "            f'W={sh.statistic:.3f}, p={sh.pvalue:.5f}'",
+                "        )",
+            ]
+        )
+
+    if options.tukey:
+        lines.extend(
+            [
+                "",
+                "# Tukey HSD post-hoc comparisons (pooled variance)",
+                "for i, j in combinations(range(k), 2):",
+                "    diff = arrays[i].mean() - arrays[j].mean()",
+                "    se = math.sqrt(ms_within * (1 / arrays[i].size + 1 / arrays[j].size))",
+                "    t = diff / se if se > 0 else 0.0",
+                "    p = (",
+                "        stats.studentized_range.sf(abs(t) * math.sqrt(2), k, df2)",
+                "        if se > 0",
+                "        else 1.0",
+                "    )",
+                "    print(",
+                "        f'Tukey {GROUP_LABELS[GROUPS[i]]} - {GROUP_LABELS[GROUPS[j]]}: '",
+                "        f'diff={diff:.3f}, t={t:.3f}, p={min(1.0, p):.5f}'",
+                "    )",
+            ]
+        )
+
+    if options.games_howell:
+        lines.extend(
+            [
+                "",
+                "# Games-Howell post-hoc comparisons (unequal variances robust)",
+                "for i, j in combinations(range(k), 2):",
+                "    a, b = arrays[i], arrays[j]",
+                "    va, vb = a.var(ddof=1) / a.size, b.var(ddof=1) / b.size",
+                "    if va + vb == 0:",
+                "        continue",
+                "    diff = a.mean() - b.mean()",
+                "    t = diff / math.sqrt(va + vb)",
+                "    df = (va + vb) ** 2 / (va**2 / (a.size - 1) + vb**2 / (b.size - 1))",
+                "    p = stats.studentized_range.sf(abs(t) * math.sqrt(2), k, df)",
+                "    print(",
+                "        f'Games-Howell {GROUP_LABELS[GROUPS[i]]} - {GROUP_LABELS[GROUPS[j]]}: '",
+                "        f'diff={diff:.3f}, t={t:.3f}, df={df:.2f}, p={min(1.0, p):.5f}'",
+                "    )",
+            ]
+        )
+
+    if options.boxplot:
+        lines.extend(
+            [
+                "",
+                "# Boxplot Tukey 5-number summary (plot with matplotlib: plt.boxplot(arrays))",
+                "for name, arr in zip(GROUPS, arrays):",
+                "    q1, med, q3 = np.percentile(arr, [25.0, 50.0, 75.0])",
+                "    iqr = q3 - q1",
+                "    low_f, high_f = q1 - 1.5 * iqr, q3 + 1.5 * iqr",
+                "    inliers = arr[(arr >= low_f) & (arr <= high_f)]",
+                "    n_out = int(np.sum((arr < low_f) | (arr > high_f)))",
+                "    print(",
+                "        f'Boxplot {GROUP_LABELS[name]}: Q1={q1:.2f}, median={med:.2f}, '",
+                "        f'Q3={q3:.2f}, whiskers=[{inliers.min():.2f}, {inliers.max():.2f}], '",
+                "        f'outliers={n_out}'",
                 "    )",
             ]
         )

@@ -292,7 +292,7 @@ export interface IndependentTTestResponse {
   compute_ms: number;
 }
 
-export type AnalysisId = "descriptives" | "independent_ttest";
+export type AnalysisId = "descriptives" | "independent_ttest" | "one_way_anova";
 
 export interface DescriptivesOptions {
   mean: boolean;
@@ -353,6 +353,80 @@ export interface DescriptivesResponse {
   analysis: DescriptivesAnalysisMetadata;
   rows: DescriptivesRow[];
   boxplots: DescriptivesBoxplot[] | null;
+  python_syntax: string;
+  compute_ms: number;
+}
+
+export interface AnovaOptions {
+  fisher: boolean;
+  welch: boolean;
+  effect_size: boolean;
+  levene: boolean;
+  shapiro_wilk: boolean;
+  tukey: boolean;
+  games_howell: boolean;
+  boxplot: boolean;
+}
+
+export interface OneWayAnovaRequest {
+  dataset_id: string;
+  dependent_var: string;
+  grouping_var: string;
+  options: AnovaOptions;
+}
+
+export interface AnovaTestRow {
+  test_key: "fisher" | "welch";
+  test_name: string;
+  f: number;
+  df1: number;
+  df2: number;
+  p_value: number;
+  eta_sq: number | null;
+  omega_sq: number | null;
+}
+
+export interface PostHocRow {
+  method: "tukey" | "games_howell";
+  group_a: string;
+  group_b: string;
+  mean_diff: number;
+  se: number;
+  df: number;
+  t: number;
+  p_value: number;
+}
+
+export interface AnovaDiagnosticsResult {
+  levene_p: number | null;
+  equal_variance_violated: boolean | null;
+  shapiro_p_min: number | null;
+  normality_violated: boolean | null;
+  recommended_test: "fisher" | "welch" | null;
+}
+
+export interface AnovaAnalysisMetadata {
+  test_id: "one_way_anova";
+  dataset_id: string;
+  dataset_name: string;
+  dependent_var: string;
+  grouping_var: string;
+  group_order: string[];
+  n_total: number;
+  n_used: number;
+  n_missing: number;
+  options: AnovaOptions;
+}
+
+export interface OneWayAnovaResponse {
+  analysis: AnovaAnalysisMetadata;
+  anova_rows: AnovaTestRow[];
+  assumptions: AssumptionsResult;
+  descriptives: GroupDescriptives[];
+  diagnostics: AnovaDiagnosticsResult;
+  post_hoc: PostHocRow[];
+  boxplot_groups: BoxplotGroupData[] | null;
+  notes: string[];
   python_syntax: string;
   compute_ms: number;
 }
