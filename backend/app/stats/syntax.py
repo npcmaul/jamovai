@@ -700,9 +700,13 @@ def generate_one_sample_ttest_syntax(
         "sample = np.asarray(collected, dtype=np.float64)",
         "n = int(sample.size)",
         "df = float(n - 1)",
-        "mean = float(sample.mean())",
-        "sd = float(sample.std(ddof=1))",
-        "se = sd / math.sqrt(n)",
+        "if float(np.ptp(sample)) == 0.0:",
+        "    constant = float(sample[0])",
+        "    mean, sd, se = (0.0 if constant == 0.0 else constant), 0.0, 0.0",
+        "else:",
+        "    mean = float(sample.mean())",
+        "    sd = float(sample.std(ddof=1))",
+        "    se = sd / math.sqrt(n)",
     ]
 
     if options.descriptives:

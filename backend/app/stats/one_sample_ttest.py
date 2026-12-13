@@ -15,7 +15,12 @@ from app.schemas.one_sample_ttest import (
 )
 from app.schemas.stats import AssumptionsResult, ShapiroGroupResult, ShapiroResult
 from app.stats.datasets import DatasetRecord
-from app.stats.primitives import compute_boxplot_group, compute_group_descriptives, to_finite_float
+from app.stats.primitives import (
+    compute_boxplot_group,
+    compute_group_descriptives,
+    compute_sample_moments,
+    to_finite_float,
+)
 from app.stats.syntax import build_syntax_metadata, generate_one_sample_ttest_syntax
 
 SHAPIRO_MIN_N = 3
@@ -77,9 +82,7 @@ def compute_one_sample_ttest(
     values = _collect_values(dataset, request)
     n = int(values.size)
     df = float(n - 1)
-    mean = float(np.mean(values))
-    sd = float(np.std(values, ddof=1))
-    se = sd / math.sqrt(n)
+    mean, sd, se = compute_sample_moments(values)
     test_value = float(request.test_value)
     notes: list[str] = []
 

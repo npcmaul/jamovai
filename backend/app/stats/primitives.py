@@ -34,11 +34,22 @@ def to_finite_float(value: str | float | int | None) -> float | None:
     return fval if math.isfinite(fval) else None
 
 
-def compute_group_descriptives(name: str, values: np.ndarray) -> GroupDescriptives:
+def compute_sample_moments(values: np.ndarray) -> tuple[float, float, float]:
     n = int(values.size)
+    if n < 2:
+        raise ValueError("At least 2 observations are required to compute sample moments.")
+    if float(np.ptp(values)) == 0.0:
+        constant = float(values[0])
+        return (0.0 if constant == 0.0 else constant), 0.0, 0.0
     mean = float(np.mean(values))
     sd = float(np.std(values, ddof=1))
     se = float(sd / math.sqrt(n))
+    return mean, sd, se
+
+
+def compute_group_descriptives(name: str, values: np.ndarray) -> GroupDescriptives:
+    n = int(values.size)
+    mean, sd, se = compute_sample_moments(values)
     q1, median, q3 = (float(x) for x in np.percentile(values, [25.0, 50.0, 75.0]))
     vmin = float(np.min(values))
     vmax = float(np.max(values))

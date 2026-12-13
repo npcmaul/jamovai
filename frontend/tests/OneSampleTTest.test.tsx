@@ -406,5 +406,48 @@ describe("One-sample t-test workspace slice", () => {
     });
     rerender(<App initialEntered />);
     expect(screen.getByText(/Values look normal/)).toBeInTheDocument();
+
+    act(() => {
+      useWorkspaceStore.setState({
+        oneSampleOptions: {
+          student_t: false,
+          cohens_d: true,
+          shapiro_wilk: false,
+          descriptives: false,
+          boxplot: false,
+        },
+        oneSampleResult: {
+          ...RESULT,
+          ttest_rows: [],
+          cohens_d: null,
+          assumptions: { levene: null, shapiro_wilk: null },
+          descriptives: [],
+          boxplot_groups: null,
+          diagnostics: { shapiro_p: null, normality_violated: null },
+          notes: [
+            "Cohen's d is undefined because the sample standard deviation is zero.",
+          ],
+          analysis: {
+            ...RESULT.analysis,
+            options: {
+              student_t: false,
+              cohens_d: true,
+              shapiro_wilk: false,
+              descriptives: false,
+              boxplot: false,
+            },
+          },
+        },
+      });
+    });
+    rerender(<App initialEntered />);
+    expect(
+      screen.queryByText("Enable at least one output option on the left."),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        "Cohen's d is undefined because the sample standard deviation is zero.",
+      ),
+    ).toBeInTheDocument();
   });
 });

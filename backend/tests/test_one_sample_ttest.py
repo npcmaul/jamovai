@@ -177,6 +177,77 @@ def test_one_sample_validates_shape_and_missing_values() -> None:
         _run("score\n4\n4\n", variable="score", test_value=0.0)
 
 
+def test_one_sample_constant_decimal_column_and_syntax_parity(tmp_path: Path) -> None:
+    decimal_csv = "x\n0.1\n0.1\n0.1\n"
+    response = _run(decimal_csv, variable="x", test_value=0.1)
+    row = response.ttest_rows[0]
+    assert row.statistic == 0.0
+    assert row.p_value == 1.0
+    assert row.mean == 0.1
+    assert row.sd == 0.0
+    assert row.se == 0.0
+    assert row.ci_low == 0.1
+    assert row.ci_high == 0.1
+    assert row.cohens_d is None
+    assert response.cohens_d is None
+    assert response.variable_sd == 0.0
+    assert response.descriptives[0].mean == 0.1
+    assert response.descriptives[0].sd == 0.0
+    assert response.descriptives[0].se == 0.0
+    assert response.assumptions.shapiro_wilk is not None
+    assert response.assumptions.shapiro_wilk.residuals_p_value == 1.0
+    assert any("standard deviation is zero" in note for note in response.notes)
+
+    csv_path = tmp_path / "const_decimal.csv"
+    csv_path.write_text(decimal_csv, encoding="utf-8")
+    compile(response.python_syntax, "<one-sample-const-decimal>", "exec")
+    result = subprocess.run(
+        [sys.executable, "-c", response.python_syntax, str(csv_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=20,
+    )
+    assert "mean=0.100, sd=0.000, se=0.000, test value=0.100" in result.stdout
+    assert "Student's t: t=0.000, df=2, p=1.00000, 95% CI=[0.10, 0.10]" in result.stdout
+    assert "Cohen's d: nan" in result.stdout
+    assert "Shapiro-Wilk: W=1.000, p=1.00000" in result.stdout
+
+    with pytest.raises(ValueError, match="undefined"):
+        _run(decimal_csv, variable="x", test_value=0.2)
+
+    app = create_app(
+        settings_store=SettingsStore(path=tmp_path / "settings.json"),
+        concept_cache=StaticConceptCache(path=tmp_path / "cache.db"),
+    )
+    client = TestClient(app)
+    uploaded = client.post(
+        "/api/datasets/upload",
+        files={"file": ("const_decimal.csv", decimal_csv.encode(), "text/csv")},
+    )
+    dataset_id = uploaded.json()["dataset"]["id"]
+
+    ok = client.post(
+        "/api/analyze/one-sample-ttest",
+        json={"dataset_id": dataset_id, "variable": "x", "test_value": 0.1},
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["ttest_rows"][0]["statistic"] == 0.0
+    assert body["ttest_rows"][0]["p_value"] == 1.0
+    assert body["ttest_rows"][0]["ci_low"] == 0.1
+    assert body["ttest_rows"][0]["ci_high"] == 0.1
+    assert body["cohens_d"] is None
+    assert body["variable_sd"] == 0.0
+    assert any("standard deviation is zero" in note for note in body["notes"])
+
+    unequal = client.post(
+        "/api/analyze/one-sample-ttest",
+        json={"dataset_id": dataset_id, "variable": "x", "test_value": 0.2},
+    )
+    assert unequal.status_code == 422
+
+
 def test_one_sample_schema_endpoint_and_generated_syntax(tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
         OneSampleTTestRequest.model_validate({"dataset_id": "x", "variable": "score", "x": 1})
@@ -342,6 +413,18 @@ def test_one_sample_explain_is_private_grounded_and_eli5_safe() -> None:
     option_text = build_one_sample_fallback(missing_test_val_payload, ExplanationDepth.STANDARD)
     assert "not available" in option_text
     assert f"{row.mean:.2f}" not in option_text
+
+    assert missing_test_val_payload.results_summary is not None
+    zero_test_val_payload = missing_test_val_payload.model_copy(
+        update={
+            "results_summary": missing_test_val_payload.results_summary.model_copy(
+                update={"one_sample_test_value": 0.0}
+            )
+        }
+    )
+    zero_option_text = build_one_sample_fallback(zero_test_val_payload, ExplanationDepth.STANDARD)
+    assert "against 0" in zero_option_text
+    assert "0.0000" not in zero_option_text
 
     tech_prompt, user_prompt = build_explain_prompts(
         ci_payload.model_copy(

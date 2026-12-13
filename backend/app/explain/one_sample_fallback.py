@@ -573,8 +573,10 @@ _P_VALUE_KEYS = {"p", "shapiro"}
 def _fmt_value(value: str | int | float | bool | None, *, is_p_value: bool = False) -> str | None:
     if value is None or isinstance(value, bool) or isinstance(value, str):
         return None
-    if is_p_value and 0.0 < value < 0.001:
+    if is_p_value and 0.0 <= value < 0.001:
         return "less than 0.001"
+    if value == 0.0:
+        return "0"
     if 0.0 < abs(value) < 0.0001:
         return f"{value:.2e}"
     if abs(value) < 0.001:

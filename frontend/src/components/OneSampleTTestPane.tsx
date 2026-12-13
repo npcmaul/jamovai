@@ -322,7 +322,7 @@ export function OneSampleTTestPane() {
         </section>
       )}
 
-      {!hasAnySection && (
+      {!hasAnySection && notes.length === 0 && (
         <p style={{ color: "var(--ink-muted)" }} className="text-xs">
           Enable at least one output option on the left.
         </p>
