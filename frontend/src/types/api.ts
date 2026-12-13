@@ -310,7 +310,8 @@ export type AnalysisId =
   | "one_way_anova"
   | "paired_ttest"
   | "one_sample_ttest"
-  | "correlation_matrix";
+  | "correlation_matrix"
+  | "chi_square";
 
 export interface DescriptivesOptions {
   mean: boolean;
@@ -629,6 +630,113 @@ export interface CorrelationMatrixResponse {
   pairs: CorrelationPair[];
   heatmap_metric: CorrelationMethod | null;
   diagnostics: CorrelationDiagnostics;
+  notes: string[];
+  python_syntax: string;
+  compute_ms: number;
+}
+
+export const MAX_CONTINGENCY_LEVELS = 20;
+export type ChiSquareTestKey =
+  | "pearson"
+  | "continuity_correction"
+  | "likelihood_ratio"
+  | "fisher_exact";
+export type BarPlotMode = "counts" | "row_percent";
+export type BarPlotLayout = "grouped" | "stacked";
+
+export interface ChiSquareOptions {
+  chi_squared: boolean;
+  continuity_correction: boolean;
+  likelihood_ratio: boolean;
+  fisher_exact: boolean;
+  phi_cramers_v: boolean;
+  contingency_coefficient: boolean;
+  expected_counts: boolean;
+  row_percentages: boolean;
+  col_percentages: boolean;
+  total_percentages: boolean;
+  bar_plot: boolean;
+  bar_plot_mode: BarPlotMode;
+  bar_plot_layout: BarPlotLayout;
+}
+
+export interface ChiSquareRequest {
+  dataset_id: string;
+  row_var: string;
+  col_var: string;
+  options: ChiSquareOptions;
+}
+
+export interface ContingencyCell {
+  col_level: string;
+  observed: number;
+  expected: number | null;
+  row_percent: number | null;
+  col_percent: number | null;
+  total_percent: number | null;
+}
+
+export interface ContingencyRow {
+  row_level: string;
+  cells: ContingencyCell[];
+  total: number;
+  total_percent: number;
+}
+
+export interface ContingencyTable {
+  row_levels: string[];
+  col_levels: string[];
+  rows: ContingencyRow[];
+  col_totals: number[];
+  col_total_percents: number[];
+  grand_total: number;
+}
+
+export interface ChiSquareTestRow {
+  test_key: ChiSquareTestKey;
+  test_name: string;
+  statistic: number | null;
+  df: number | null;
+  p_value: number | null;
+  note: string | null;
+}
+
+export interface NominalAssociation {
+  phi: number | null;
+  cramers_v: number | null;
+  contingency_coefficient: number | null;
+}
+
+export interface ChiSquareDiagnostics {
+  n_rows: number;
+  n_cols: number;
+  is_2x2: boolean;
+  total_cells: number;
+  min_expected: number;
+  cells_below_5: number;
+  cells_below_5_pct: number;
+  cochran_violated: boolean;
+  significant: boolean | null;
+}
+
+export interface ChiSquareAnalysisMetadata {
+  test_id: "chi_square";
+  dataset_id: string;
+  dataset_name: string;
+  row_var: string;
+  col_var: string;
+  n_total: number;
+  n_used: number;
+  n_missing: number;
+  options: ChiSquareOptions;
+}
+
+export interface ChiSquareResponse {
+  analysis: ChiSquareAnalysisMetadata;
+  contingency_table: ContingencyTable;
+  tests: ChiSquareTestRow[];
+  nominal: NominalAssociation | null;
+  diagnostics: ChiSquareDiagnostics;
   notes: string[];
   python_syntax: string;
   compute_ms: number;

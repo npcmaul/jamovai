@@ -1,5 +1,7 @@
 import type {
   CellEdit,
+  ChiSquareRequest,
+  ChiSquareResponse,
   CorrelationMatrixRequest,
   CorrelationMatrixResponse,
   DatasetCellUpdateResponse,
@@ -213,6 +215,13 @@ export async function runCorrelationMatrix(
     request,
     signal,
   );
+}
+
+export async function runChiSquare(
+  request: ChiSquareRequest,
+  signal?: AbortSignal,
+): Promise<ChiSquareResponse> {
+  return postJson<ChiSquareResponse>("/api/analyze/chi-square", request, signal);
 }
 
 export async function fetchSettings(

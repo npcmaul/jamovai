@@ -10,6 +10,8 @@ import { AnalysisRibbon } from "./components/AnalysisRibbon";
 import { AnovaOptionsPanel } from "./components/AnovaOptionsPanel";
 import { AnovaPane } from "./components/AnovaPane";
 import { CorrelationMatrixPane } from "./components/CorrelationMatrixPane";
+import { ChiSquareOptionsPanel } from "./components/ChiSquareOptionsPanel";
+import { ChiSquarePane } from "./components/ChiSquarePane";
 import { CorrelationOptionsPanel } from "./components/CorrelationOptionsPanel";
 import { DatasetPanel } from "./components/DatasetPanel";
 import { DescriptivesOptionsPanel } from "./components/DescriptivesOptionsPanel";
@@ -272,6 +274,8 @@ export function App({ initialEntered = false }: AppProps) {
               <OneSampleTTestOptionsPanel />
             ) : activeAnalysis === "correlation_matrix" ? (
               <CorrelationOptionsPanel />
+            ) : activeAnalysis === "chi_square" ? (
+              <ChiSquareOptionsPanel />
             ) : (
               <TTestOptionsPanel />
             )}
@@ -320,6 +324,8 @@ export function App({ initialEntered = false }: AppProps) {
               <OneSampleTTestPane />
             ) : activeAnalysis === "correlation_matrix" ? (
               <CorrelationMatrixPane />
+            ) : activeAnalysis === "chi_square" ? (
+              <ChiSquarePane />
             ) : (
               <ResultsPane />
             )}

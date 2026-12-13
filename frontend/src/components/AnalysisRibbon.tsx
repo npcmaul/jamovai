@@ -30,6 +30,10 @@ const RIBBON_GROUPS: RibbonGroup[] = [
     title: "Regression",
     items: [{ id: "correlation_matrix", label: "Correlation Matrix" }],
   },
+  {
+    title: "Frequencies",
+    items: [{ id: "chi_square", label: "Contingency Tables" }],
+  },
 ];
 
 export function AnalysisRibbon({
