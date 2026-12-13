@@ -26,6 +26,10 @@ const RIBBON_GROUPS: RibbonGroup[] = [
     ],
   },
   { title: "ANOVA", items: [{ id: "one_way_anova", label: "One-Way" }] },
+  {
+    title: "Regression",
+    items: [{ id: "correlation_matrix", label: "Correlation Matrix" }],
+  },
 ];
 
 export function AnalysisRibbon({

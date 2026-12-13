@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Code2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
@@ -8,6 +8,7 @@ import {
   type AnovaTestRow,
   type PostHocRow,
 } from "../types/api";
+import { AnalysisErrorAlert, AnalysisNotes, SyntaxPreviewButton } from "./AnalysisChrome";
 import { BoxplotSVG } from "./BoxplotSVG";
 import { formatNum, formatPValue } from "./ResultsPane";
 import { SyntaxDrawer } from "./SyntaxDrawer";
@@ -35,26 +36,11 @@ export function AnovaPane() {
 
   if (error) {
     return (
-      <section
-        data-explain-section="One-Way ANOVA Results"
-        style={{
-          borderColor: "var(--err-border)",
-          backgroundColor: "var(--err-bg)",
-          color: "var(--err-ink)",
-        }}
-        className="border-l-4 px-5 py-4"
-      >
-        <div role="alert" className="flex items-start gap-3">
-          <AlertTriangle
-            style={{ color: "var(--err-border)" }}
-            className="mt-0.5 h-5 w-5 shrink-0"
-          />
-          <div>
-            <h2 className="text-sm font-semibold">Unable to run One-Way ANOVA</h2>
-            <p className="mt-1 text-xs">{error}</p>
-          </div>
-        </div>
-      </section>
+      <AnalysisErrorAlert
+        section="One-Way ANOVA Results"
+        title="Unable to run One-Way ANOVA"
+        message={error}
+      />
     );
   }
 
@@ -125,28 +111,10 @@ export function AnovaPane() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsSyntaxOpen((prev) => !prev)}
-          aria-expanded={isSyntaxOpen}
-          style={
-            isSyntaxOpen
-              ? {
-                  backgroundColor: "var(--accent)",
-                  borderColor: "var(--accent)",
-                  color: "var(--accent-fg)",
-                }
-              : {
-                  backgroundColor: "var(--bg-document)",
-                  borderColor: "var(--border-hairline)",
-                  color: "var(--ink-primary)",
-                }
-          }
-          className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-85"
-        >
-          <Code2 className="h-3.5 w-3.5" />
-          <span>Syntax Preview</span>
-        </button>
+        <SyntaxPreviewButton
+          isOpen={isSyntaxOpen}
+          onToggle={() => setIsSyntaxOpen((prev) => !prev)}
+        />
       </header>
 
       {isSyntaxOpen && <SyntaxDrawer code={result.python_syntax} />}
@@ -561,16 +529,7 @@ export function AnovaPane() {
         </section>
       )}
 
-      {notes.length > 0 && (
-        <section className="space-y-1">
-          <h3 className="text-sm font-semibold">Notes</h3>
-          <ul style={{ color: "var(--ink-muted)" }} className="list-disc space-y-1 pl-5 text-[11px]">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <AnalysisNotes notes={notes} />
 
       {analysis.options.boxplot && result.boxplot_groups && result.boxplot_groups.length > 0 && (
         <BoxplotSVG

@@ -9,6 +9,8 @@ import {
 import { AnalysisRibbon } from "./components/AnalysisRibbon";
 import { AnovaOptionsPanel } from "./components/AnovaOptionsPanel";
 import { AnovaPane } from "./components/AnovaPane";
+import { CorrelationMatrixPane } from "./components/CorrelationMatrixPane";
+import { CorrelationOptionsPanel } from "./components/CorrelationOptionsPanel";
 import { DatasetPanel } from "./components/DatasetPanel";
 import { DescriptivesOptionsPanel } from "./components/DescriptivesOptionsPanel";
 import { DescriptivesPane } from "./components/DescriptivesPane";
@@ -266,6 +268,8 @@ export function App({ initialEntered = false }: AppProps) {
               <PairedTTestOptionsPanel />
             ) : activeAnalysis === "one_sample_ttest" ? (
               <OneSampleTTestOptionsPanel />
+            ) : activeAnalysis === "correlation_matrix" ? (
+              <CorrelationOptionsPanel />
             ) : (
               <TTestOptionsPanel />
             )}
@@ -312,6 +316,8 @@ export function App({ initialEntered = false }: AppProps) {
               <PairedTTestPane />
             ) : activeAnalysis === "one_sample_ttest" ? (
               <OneSampleTTestPane />
+            ) : activeAnalysis === "correlation_matrix" ? (
+              <CorrelationMatrixPane />
             ) : (
               <ResultsPane />
             )}

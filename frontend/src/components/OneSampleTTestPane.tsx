@@ -1,8 +1,9 @@
-import { AlertTriangle, CheckCircle2, Code2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import { formatVariableDisplay } from "../types/api";
+import { AnalysisErrorAlert, AnalysisNotes, SyntaxPreviewButton } from "./AnalysisChrome";
 import { BoxplotSVG } from "./BoxplotSVG";
 import { formatNum, formatPValue } from "./ResultsPane";
 import { SyntaxDrawer } from "./SyntaxDrawer";
@@ -21,25 +22,11 @@ export function OneSampleTTestPane() {
 
   if (error) {
     return (
-      <section
-        data-explain-section="One-Sample T-Test Results"
-        className="border-l-4 px-5 py-4"
-        style={{
-          borderColor: "var(--err-border)",
-          backgroundColor: "var(--err-bg)",
-          color: "var(--err-ink)",
-        }}
-      >
-        <div role="alert" className="flex items-start gap-3">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-          <div>
-            <h2 className="text-sm font-semibold">
-              Unable to run one-sample t-test
-            </h2>
-            <p className="mt-1 text-xs">{error}</p>
-          </div>
-        </div>
-      </section>
+      <AnalysisErrorAlert
+        section="One-Sample T-Test Results"
+        title="Unable to run one-sample t-test"
+        message={error}
+      />
     );
   }
 
@@ -121,28 +108,10 @@ export function OneSampleTTestPane() {
             {analysis.n_missing > 0 ? ` (${analysis.n_missing} missing)` : ""}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsSyntaxOpen((open) => !open)}
-          aria-expanded={isSyntaxOpen}
-          className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-85"
-          style={
-            isSyntaxOpen
-              ? {
-                  backgroundColor: "var(--accent)",
-                  borderColor: "var(--accent)",
-                  color: "var(--accent-fg)",
-                }
-              : {
-                  backgroundColor: "var(--bg-document)",
-                  borderColor: "var(--border-hairline)",
-                  color: "var(--ink-primary)",
-                }
-          }
-        >
-          <Code2 className="h-3.5 w-3.5" />
-          <span>Syntax Preview</span>
-        </button>
+        <SyntaxPreviewButton
+          isOpen={isSyntaxOpen}
+          onToggle={() => setIsSyntaxOpen((open) => !open)}
+        />
       </header>
 
       {isSyntaxOpen && <SyntaxDrawer code={result.python_syntax} />}
@@ -491,19 +460,7 @@ export function OneSampleTTestPane() {
         </section>
       )}
 
-      {notes.length > 0 && (
-        <section className="space-y-1">
-          <h3 className="text-sm font-semibold">Notes</h3>
-          <ul
-            style={{ color: "var(--ink-muted)" }}
-            className="list-disc space-y-1 pl-5 text-[11px]"
-          >
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <AnalysisNotes notes={notes} />
 
       {analysis.options.boxplot &&
         result.boxplot_groups &&

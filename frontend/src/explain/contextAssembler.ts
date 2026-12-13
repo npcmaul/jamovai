@@ -532,6 +532,10 @@ export function assembleExplainPayload(
     return payload;
   }
 
+  if (snapshot.activeAnalysis === "correlation_matrix") {
+    return payload;
+  }
+
   if (!datasetLoaded || !res) {
     return payload;
   }

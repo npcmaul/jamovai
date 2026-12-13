@@ -1,8 +1,9 @@
-import { AlertTriangle, CheckCircle2, Code2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import { formatGroupDisplay, formatVariableDisplay, lookupValueLabel } from "../types/api";
+import { AnalysisErrorAlert, SyntaxPreviewButton } from "./AnalysisChrome";
 import { BoxplotSVG } from "./BoxplotSVG";
 import { SyntaxDrawer } from "./SyntaxDrawer";
 
@@ -30,26 +31,11 @@ export function ResultsPane() {
 
   if (analyzeError) {
     return (
-      <section
-        data-explain-section="Statistical Results"
-        style={{
-          borderColor: "var(--err-border)",
-          backgroundColor: "var(--err-bg)",
-          color: "var(--err-ink)",
-        }}
-        className="border-l-4 px-5 py-4"
-      >
-        <div role="alert" className="flex items-start gap-3">
-          <AlertTriangle
-            style={{ color: "var(--err-border)" }}
-            className="mt-0.5 h-5 w-5 shrink-0"
-          />
-          <div>
-            <h2 className="text-sm font-semibold">Unable to run Independent t-Test</h2>
-            <p className="mt-1 text-xs">{analyzeError}</p>
-          </div>
-        </div>
-      </section>
+      <AnalysisErrorAlert
+        section="Statistical Results"
+        title="Unable to run Independent t-Test"
+        message={analyzeError}
+      />
     );
   }
 
@@ -156,28 +142,10 @@ export function ResultsPane() {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => setIsSyntaxOpen((prev) => !prev)}
-            aria-expanded={isSyntaxOpen}
-            style={
-              isSyntaxOpen
-                ? {
-                    backgroundColor: "var(--accent)",
-                    borderColor: "var(--accent)",
-                    color: "var(--accent-fg)",
-                  }
-                : {
-                    backgroundColor: "var(--bg-document)",
-                    borderColor: "var(--border-hairline)",
-                    color: "var(--ink-primary)",
-                  }
-            }
-            className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-85"
-          >
-            <Code2 className="h-3.5 w-3.5" />
-            <span>Syntax Preview</span>
-          </button>
+          <SyntaxPreviewButton
+            isOpen={isSyntaxOpen}
+            onToggle={() => setIsSyntaxOpen((prev) => !prev)}
+          />
         </div>
       </header>
 

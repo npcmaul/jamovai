@@ -309,7 +309,8 @@ export type AnalysisId =
   | "independent_ttest"
   | "one_way_anova"
   | "paired_ttest"
-  | "one_sample_ttest";
+  | "one_sample_ttest"
+  | "correlation_matrix";
 
 export interface DescriptivesOptions {
   mean: boolean;
@@ -562,6 +563,72 @@ export interface OneSampleTTestResponse {
   variable_sd: number;
   diagnostics: OneSampleTTestDiagnosticsResult;
   boxplot_groups: BoxplotGroupData[] | null;
+  notes: string[];
+  python_syntax: string;
+  compute_ms: number;
+}
+
+export const MAX_CORRELATION_VARIABLES = 15;
+export type CorrelationMethod = "pearson" | "spearman" | "kendall";
+export type SignificanceStars = "" | "*" | "**" | "***";
+
+export interface CorrelationMatrixOptions {
+  pearson: boolean;
+  spearman: boolean;
+  kendall: boolean;
+  report_significance: boolean;
+  flag_significant: boolean;
+  report_n: boolean;
+  ci: boolean;
+  heatmap: boolean;
+}
+
+export interface CorrelationMatrixRequest {
+  dataset_id: string;
+  variables: string[];
+  options: CorrelationMatrixOptions;
+}
+
+export interface CorrelationMetric {
+  estimate: number | null;
+  p_value: number | null;
+  stars: SignificanceStars;
+  ci_low: number | null;
+  ci_high: number | null;
+}
+
+export interface CorrelationPair {
+  var_x: string;
+  var_y: string;
+  n: number;
+  pearson: CorrelationMetric | null;
+  spearman: CorrelationMetric | null;
+  kendall: CorrelationMetric | null;
+}
+
+export interface CorrelationDiagnostics {
+  pair_count: number;
+  significant_pair_count: number;
+  min_pair_n: number;
+  max_pair_n: number;
+  strongest_pair: string | null;
+  strongest_r: number | null;
+}
+
+export interface CorrelationAnalysisMetadata {
+  test_id: "correlation_matrix";
+  dataset_id: string;
+  dataset_name: string;
+  variables: string[];
+  n_total: number;
+  options: CorrelationMatrixOptions;
+}
+
+export interface CorrelationMatrixResponse {
+  analysis: CorrelationAnalysisMetadata;
+  pairs: CorrelationPair[];
+  heatmap_metric: CorrelationMethod | null;
+  diagnostics: CorrelationDiagnostics;
   notes: string[];
   python_syntax: string;
   compute_ms: number;

@@ -1,5 +1,7 @@
 import type {
   CellEdit,
+  CorrelationMatrixRequest,
+  CorrelationMatrixResponse,
   DatasetCellUpdateResponse,
   DatasetListResponse,
   DatasetPreviewResponse,
@@ -133,69 +135,84 @@ export async function uploadDatasetCsv(
   return parseResponse<DatasetPreviewResponse>(response);
 }
 
+async function postJson<T>(
+  url: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  return parseResponse<T>(response);
+}
+
 export async function runIndependentTTest(
   request: IndependentTTestRequest,
   signal?: AbortSignal,
 ): Promise<IndependentTTestResponse> {
-  const response = await fetch("/api/analyze/independent-ttest", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
+  return postJson<IndependentTTestResponse>(
+    "/api/analyze/independent-ttest",
+    request,
     signal,
-  });
-  return parseResponse<IndependentTTestResponse>(response);
+  );
 }
 
 export async function runPairedTTest(
   request: PairedTTestRequest,
   signal?: AbortSignal,
 ): Promise<PairedTTestResponse> {
-  const response = await fetch("/api/analyze/paired-ttest", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
+  return postJson<PairedTTestResponse>(
+    "/api/analyze/paired-ttest",
+    request,
     signal,
-  });
-  return parseResponse<PairedTTestResponse>(response);
+  );
 }
 
 export async function runOneSampleTTest(
   request: OneSampleTTestRequest,
   signal?: AbortSignal,
 ): Promise<OneSampleTTestResponse> {
-  const response = await fetch("/api/analyze/one-sample-ttest", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
+  return postJson<OneSampleTTestResponse>(
+    "/api/analyze/one-sample-ttest",
+    request,
     signal,
-  });
-  return parseResponse<OneSampleTTestResponse>(response);
+  );
 }
 
 export async function runDescriptives(
   request: DescriptivesRequest,
   signal?: AbortSignal,
 ): Promise<DescriptivesResponse> {
-  const response = await fetch("/api/analyze/descriptives", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
+  return postJson<DescriptivesResponse>(
+    "/api/analyze/descriptives",
+    request,
     signal,
-  });
-  return parseResponse<DescriptivesResponse>(response);
+  );
 }
 
 export async function runOneWayAnova(
   request: OneWayAnovaRequest,
   signal?: AbortSignal,
 ): Promise<OneWayAnovaResponse> {
-  const response = await fetch("/api/analyze/one-way-anova", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
+  return postJson<OneWayAnovaResponse>(
+    "/api/analyze/one-way-anova",
+    request,
     signal,
-  });
-  return parseResponse<OneWayAnovaResponse>(response);
+  );
+}
+
+export async function runCorrelationMatrix(
+  request: CorrelationMatrixRequest,
+  signal?: AbortSignal,
+): Promise<CorrelationMatrixResponse> {
+  return postJson<CorrelationMatrixResponse>(
+    "/api/analyze/correlation-matrix",
+    request,
+    signal,
+  );
 }
 
 export async function fetchSettings(
