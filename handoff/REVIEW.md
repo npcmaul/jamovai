@@ -1,12 +1,12 @@
-# Adversarial review - Milestone 3 Slice 3.5.a (Regression -> Correlation Matrix Backend)
+# Adversarial review - Milestone 3 Slice 3.5.b (Regression -> Correlation Matrix UI & Heatmap)
 
 Verdict: **PASS** (no blocking findings)
 
-Audited `HEAD`: `d8ff93cd513c45e3995566a5a4517b0d31f4144d` (`feat/correlation-matrix-backend`).
-Base: `f81bb9b` (`feat/one-sample-ttest`).
+Audited `HEAD`: `3c26159a4e5ca776ed8d3c51dae934ed81253105` (`feat/correlation-matrix-ui`).
+Base: `327469d` (`feat/correlation-matrix-backend`).
 Reviewer: `@interrogator` (fresh-context cross-family audit).
-Scope & LoC: `11` files (`+823 / -13`); net production logic in `backend/app/` is `389` LoC (`+396 / -7`), within the `<= 400` LoC budget; zero `.github/workflows/` edits.
-Top Finding Fixed: None (first-pass `PASS`; verified `0` blocking findings across SciPy triad parity, constant-decimal `np.ptp` guards, option decouplings, syntax subprocess parity, built-in dataset safety, and strict `extra="forbid"` schemas).
+Scope & LoC: `18` files (`+1672 / -807`); net production logic in `frontend/src/` is `379` LoC (`+1182 / -803`, `0` edits in `backend/app/`), within the `<= 400` LoC budget; zero `.github/workflows/` edits.
+Top Finding Fixed: None (first-pass `PASS`; verified `0` blocking findings across the 6-analysis `executeAnalysis`/`postJson`/`AnalysisChrome` refactor, lower-triangle `var_x`/`var_y` parity, multi-method `<tr>` key uniqueness, 15-variable cap and column reconciliation, stale `independent_ttest` explain guard, and live full-stack browser smoke with zero console diagnostics).
 
 No production code was edited by this review; only `handoff/REVIEW.md`, `docs/ROADMAP.md`, and `docs/FEATURE_MAP.md` were updated.
 
@@ -14,31 +14,32 @@ No production code was edited by this review; only `handoff/REVIEW.md`, `docs/RO
 
 | Gate | Command | Result |
 |---|---|---|
-| Backend lint | `cd backend && .venv/bin/ruff check app tests` | `PASS` (`All checks passed!`) |
-| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`256 passed, 1 warning in 20.59s`; only pre-existing Starlette/`httpx2` deprecation, zero `ResourceWarning`) |
 | Frontend types | `cd frontend && npx tsc --noEmit` | `PASS` (exit `0`) |
-| Frontend tests | `cd frontend && npx vitest run` | `PASS` (`17` files, `72` tests) |
+| Frontend tests | `cd frontend && npx vitest run` | `PASS` (`18` files, `78` tests; `CorrelationMatrix.test.tsx` `6/6`) |
+| Frontend build | `cd frontend && npm run build` | `PASS` (`dist/assets/index-sU_F66HU.js` `493.03 kB` / gzip `135.89 kB`, CSS `34.87 kB` / gzip `7.76 kB`) |
+| Backend lint | `cd backend && .venv/bin/ruff check app tests` | `PASS` (`All checks passed!`) |
+| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`256 passed, 1 warning in 23.20s`; only pre-existing Starlette/`httpx2` deprecation, zero `ResourceWarning`) |
 | Hygiene | `bash /home/maul/Projects/github/npcmaul/agent-stack/scripts/verify-hygiene.sh --base origin/main --json /home/maul/Projects/github/jamovai` | `PASS` (`failures: 0`: whitespace, sensitive files, anti-cheating, suppressions, raw secrets all clean) |
-| Comment/suppression audit | `comment-sicko` subagent across all 8 changed code/test files | `PASS` (`0` added code comments, `0` docstrings, `0` lint/type suppressions, `0` workarounds) |
-| Adversarial edge probes | Direct engine + `-W error` subprocess syntax across 17 cases + 15 sub-1.0 float64 collinear CI cases | `PASS` (collinear decimals `0.1`/`0.3`/`-0.3`/`1.1`, ties, `n=3` CI suppression, `-0.0` constant, zero correlation, `1e-200`/`1e200`, all-off, sparse `n=0` syntax short-circuit, special quotes/braces in column names, `15`-variable `105`-pair matrix all clean) |
-| Live backend smoke (isolated port `8015`, stopped & verified closed on exit) | `GET /api/health`, `GET /api/datasets`, `POST /api/analyze/correlation-matrix`, `POST /api/datasets/upload`, subprocess `-W error` syntax | `PASS`: `datasets=[study_scores(48), study_habits(30)]`; `study_habits` 4-var triad `200` (`6` pairs, `heatmap=pearson`, `strongest=exam_score vs practice_score (0.9802)`, `sig=3/6`, `6.806 ms`, `24`-line syntax clean); Spearman decoupled `200` (`0.9141 ***`, `p_value=None`, `heatmap=spearman`, Pearson-CI note); Kendall-only `200` (`0.7563`, `heatmap=kendall`); all-off `200`; uploaded `const_corr.csv` (`0.1` constant) `200` (`estimate=None`, constant note, syntax `NA` clean); error paths `all_sparse=422`, `categorical=422`, `duplicate=422`, `one_var=422`, `unknown_ds=404`, `extra_field=422` |
+| Comment/suppression audit | `comment-sicko` subagent across all 16 changed code/test files | `PASS` (`0` added code comments, `0` docstrings, `0` lint/type suppressions, `0` workarounds) |
+| Live full-stack browser smoke (isolated ports `8015` + `5173`, tab closed & both servers stopped and verified closed via `ss -tlnp`) | `Try` -> `Regression -> Correlation Matrix` -> `study_scores` guidance -> `Load Study Habits (4 numeric vars)` -> full triad (`Pearson's r`, `Spearman's rho`, `Kendall's tau-b`, `Flag significant`, `N`, `95% CI`) -> `Syntax Preview` -> heatmap toggle off/on -> Spearman-only decoupling -> all-off -> sibling switches (`One-Sample`, `One-Way ANOVA`, `Descriptives`, `Independent Samples`) | `PASS`: zero console/React diagnostics, `0` `.rounded-2xl` elements, APA table (`0.980***`, `< .001`, `[0.958, 0.991]`, footnote), Citrus heatmap (`0.98***`), Pearson-CI note on Spearman-only, all-off note hiding table & heatmap, all sibling panes rendering cleanly |
 
 ## Checklist audit summary
 
-- **SciPy parity:** `backend/app/stats/correlation.py` matches `scipy.stats.pearsonr` (plus `confidence_interval(0.95)` clamped to `[-1.0, 1.0]`), `scipy.stats.spearmanr`, and `scipy.stats.kendalltau(..., variant="b")` in Jamovi lower-triangle order with `*`/`**`/`***` thresholds and primary-metric `diagnostics`.
-- **Constant decimal & sparse edge handling:** Both `correlation.py` and `generate_correlation_syntax` check `n < 3 or float(np.ptp(...)) == 0.0` before calling SciPy, avoiding `ConstantInputWarning` on `[0.1, 0.1, 0.1, 0.1]` and `-0.0` under `-W error`, suppressing Pearson CI at `n = 3`, handling `|r| == 1.0` and sub-1.0 float64 collinearity cleanly at `n >= 4`, short-circuiting `n = 0` before array slicing in syntax, and rejecting all-sparse inputs with HTTP `422`.
-- **Option decouplings:** Verified `spearman=True` + `pearson=False` + `report_significance=False` + `flag_significant=True` + `ci=True`, Kendall-only, `heatmap=False`, and all 3 coefficients disabled across both API responses and generated syntax.
-- **Built-in dataset safety:** `study_scores` (`48` rows) remains at index `0`, `study_habits` (`30` rows, `4` numeric columns + `2` metadata/grouping columns) is loaded at index `1`, both sit in `_builtin_ids` surviving LRU upload eviction, and `frontend/src/store/workspaceStore.ts` remains unaffected.
-- **Boundaries & LoC guard:** All `7` Pydantic schemas in `backend/app/schemas/correlation.py` enforce `ConfigDict(extra="forbid")`, net production LoC is `389 <= 400`, and `0` comments/docstrings/suppressions were added.
+- **Shared refactor blast radius (`workspaceStore.ts`, `api/client.ts`, `AnalysisChrome.tsx`):** Verified 1-to-1 behavioral equivalence across all `6` analyses (`independent_ttest`, `descriptives`, `one_way_anova`, `paired_ttest`, `one_sample_ttest`, `correlation_matrix`) for abort ownership, sequence guards, loading-without-flicker (`onStart`), validation errors, `postJson`, `AnalysisErrorAlert`, `SyntaxPreviewButton`, and `AnalysisNotes`.
+- **Lower-triangle `var_x` / `var_y` parity:** `CorrelationMatrixPane.tsx` and `CorrelationHeatmapSVG.tsx` both index `${rowVar}\0${colVar}` for `colIdx < rowIdx`, matching `backend/app/stats/correlation.py` (`var_x = variables[i]`, `var_y = variables[j]` for `j < i`).
+- **Multi-method `<tr>` key uniqueness:** `${rowVar}-${sub.method ?? "all"}-${sub.kind}` guarantees unique React keys across all combinations of Pearson/Spearman/Kendall + `report_significance` + `ci` + `report_n`, confirmed both in Vitest (`console.error` spy) and live browser smoke.
+- **Approved `S3.5.b` design contract (`Q1: A, Q2: A, Q3: A`):** Verified Jamovi stacked sub-rows APA layout, diagonal `-`, blank upper triangle, `-0` normalization (`0.000`), `flag_significant` footnote, auto-selection of up to `4` numeric variables (`>= 2`), guidance card + 1-click `Load Study Habits (4 numeric vars)` on `study_scores`, zero unmapped `data-explain-id="correlation.*"` targets (`S3.5.c` queued in `docs/ROADMAP.md`), and early return in `contextAssembler.ts` preventing stale `independent_ttest` explain leaks.
+- **15-variable cap & column reconciliation:** `MAX_CORRELATION_VARIABLES = 15` is enforced in both `workspaceStore.ts` and `CorrelationOptionsPanel.tsx`, and `updateVariableMetadata` + `reconcileSelectionsForColumns` remap renames and prune nominal-flipped columns while aborting stale requests on dataset switch.
+- **Citrus UX & privacy invariants:** Zero `.rounded-2xl` outer cards, Citrus heatmap palette (`#2B3378` / `#ffffff` / `#0278C2`, `#f3f5f9` for `NA`), zero raw dataset rows sent or rendered in heatmap/explain, and zero added comments/suppressions.
 
-## Non-blocking observations
+## Non-blocking observations (for optional polish in `S3.5.c`)
 
-- Pre-existing narration comment adjacent to the updated assertion at `backend/tests/test_slice15_remediation.py:117` still mentions only `study_scores`; remove it the next time that test file is touched.
-- Genuinely non-constant near-constant float64 inputs (for example `[1e10, 1e10 + 1e-6, 1e10, 1e10]`) continue to surface SciPy's standard `NearConstantInputWarning`, which is appropriate for ill-conditioned non-constant data.
+- `frontend/src/components/CorrelationMatrixPane.tsx:81`: copy reads `has {numericColumns.length} numeric variable` (singular even when `0`); pluralizing `variable`/`variables` is a clean 1-line polish for `S3.5.c`.
+- `frontend/src/components/CorrelationHeatmapSVG.tsx:130`: white text (`#ffffff`) activates at `Math.abs(est) >= 0.55`, where positive Cerulean (`#0278C2` blended at 55%) has lower contrast against white than `#111827`; switching ink via relative luminance (or raising the positive threshold) and tightening star spacing at `15` variables will improve mid-range readability in `S3.5.c`.
 - No new systemic anti-pattern (`Count >= 2`) was introduced; `handoff/GARDENING_QUEUE.md` required no additions.
 
 ## Verdict
 
-**PASS** at `d8ff93cd513c45e3995566a5a4517b0d31f4144d`.
+**PASS** at `3c26159a4e5ca776ed8d3c51dae934ed81253105`.
 
-@poteto: Slice `S3.5.a` is updated to `PASS` in `docs/ROADMAP.md` and `docs/FEATURE_MAP.md`. Commit the review/status doc updates cleanly if desired, present the 1-Screen Evidence Report to Maulana, and leave pushing to `origin` for explicit approval / host terminal execution.
+@poteto: Slice `S3.5.b` is updated to `PASS` in `docs/ROADMAP.md` and `docs/FEATURE_MAP.md`. Commit the review/status doc updates cleanly if desired, present the 1-Screen Evidence Report to Maulana, and leave pushing to `origin` for explicit approval.
