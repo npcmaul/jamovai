@@ -14,7 +14,7 @@ Milestone 1 (`S1.1`-`S1.8`) and Milestone 2 (`S2.1`-`S2.3`) are verified on `mai
 | `S3.1` | Flexible split-pane workspace layout | `S2.3` | `<= 400` LoC | `PASS` |
 | `S3.2` | ANOVA -> One-Way (Fisher/Welch, post-hoc, explain) | `S3.1` | 1-unit slice | `PASS` |
 | `S3.3` | T-Tests -> Paired Samples (paired t, d_z, explain) | `S3.2` | 1-unit slice | `PASS` |
-| `S3.4` | T-Tests -> One Sample (pre-400-LoC WIP unit) | `S3.3` | 1-unit slice | `BUILDING` |
+| `S3.4` | T-Tests -> One Sample (pre-400-LoC WIP unit) | `S3.3` | 1-unit slice | `PASS` |
 | `S3.5` | Regression -> Correlation Matrix (`.a` backend, `.b` UI) | `S3.4` | `<= 400` LoC/part | `TODO` |
 | `S3.6` | Frequencies -> Chi-Square (`.a` backend, `.b` UI) | `S3.5` | `<= 400` LoC/part | `TODO` |
 
