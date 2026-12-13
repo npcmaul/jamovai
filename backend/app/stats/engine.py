@@ -10,6 +10,7 @@ import numpy as np
 from scipy import stats as scipy_stats
 
 from app.schemas.anova import OneWayAnovaRequest, OneWayAnovaResponse
+from app.schemas.chi_square import ChiSquareRequest, ChiSquareResponse
 from app.schemas.correlation import CorrelationMatrixRequest, CorrelationMatrixResponse
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.one_sample_ttest import OneSampleTTestRequest, OneSampleTTestResponse
@@ -27,6 +28,7 @@ from app.schemas.stats import (
     TTestRow,
 )
 from app.stats.anova import compute_one_way_anova
+from app.stats.chi_square import compute_chi_square
 from app.stats.correlation import compute_correlation_matrix
 from app.stats.datasets import DatasetRecord
 from app.stats.descriptives import compute_descriptives
@@ -80,6 +82,12 @@ class StatsEngine(Protocol):
         request: CorrelationMatrixRequest,
     ) -> CorrelationMatrixResponse: ...
 
+    def run_chi_square(
+        self,
+        dataset: DatasetRecord,
+        request: ChiSquareRequest,
+    ) -> ChiSquareResponse: ...
+
 
 class SciPyStatsEngine:
     """Fast local SciPy/NumPy implementation of StatsEngine."""
@@ -118,6 +126,13 @@ class SciPyStatsEngine:
         request: CorrelationMatrixRequest,
     ) -> CorrelationMatrixResponse:
         return compute_correlation_matrix(dataset, request)
+
+    def run_chi_square(
+        self,
+        dataset: DatasetRecord,
+        request: ChiSquareRequest,
+    ) -> ChiSquareResponse:
+        return compute_chi_square(dataset, request)
 
     def run_independent_ttest(
         self,

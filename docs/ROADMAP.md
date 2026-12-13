@@ -18,7 +18,9 @@ Milestone 1 (`S1.1`-`S1.8`) and Milestone 2 (`S2.1`-`S2.3`) are verified on `mai
 | `S3.5.a` | Regression -> Correlation Matrix backend, syntax & `study_habits.csv` | `S3.4` | `<= 400` LoC | `PASS` |
 | `S3.5.b` | Regression -> Correlation Matrix UI & heatmap | `S3.5.a` | `<= 400` LoC | `PASS` |
 | `S3.5.c` | Regression -> Correlation Matrix Click-to-Explain (5 depths + privacy) | `S3.5.b` | `<= 400` LoC | `PASS` |
-| `S3.6` | Frequencies -> Chi-Square (`.a` backend, `.b` UI) | `S3.5.c` | `<= 400` LoC/part | `TODO` |
+| `S3.6.a` | Frequencies -> Contingency Tables (Chi-Square) backend, syntax & `course_outcomes.csv` | `S3.5.c` | `<= 400` LoC | `BUILDING` |
+| `S3.6.b` | Frequencies -> Contingency Tables UI, APA tables & Citrus Bar SVG | `S3.6.a` | `<= 400` LoC | `TODO` |
+| `S3.6.c` | Frequencies -> Contingency Tables Click-to-Explain (5 depths + privacy) | `S3.6.b` | `<= 400` LoC | `TODO` |
 
 ## Operator Interrupts & Mid-Stream Ideas
 
