@@ -216,6 +216,45 @@ def test_option_matrix_effect_size_independence_and_cell_defaults() -> None:
             assert cell.total_percent is None
 
 
+def test_bar_plot_row_percent_mode_computes_row_percent_without_cell_toggle() -> None:
+    dataset = DatasetRegistry().get("course_outcomes")
+    assert dataset is not None
+    engine = SciPyStatsEngine()
+
+    plotted = engine.run_chi_square(
+        dataset,
+        ChiSquareRequest(
+            dataset_id="course_outcomes",
+            row_var="study_method",
+            col_var="exam_result",
+            options=ChiSquareOptions(row_percentages=False, bar_plot_mode="row_percent"),
+        ),
+    )
+    percents = [
+        cell.row_percent for row in plotted.contingency_table.rows for cell in row.cells
+    ]
+    assert all(value is not None for value in percents)
+    for row in plotted.contingency_table.rows:
+        assert sum(cell.row_percent or 0.0 for cell in row.cells) == pytest.approx(100.0)
+
+    hidden = engine.run_chi_square(
+        dataset,
+        ChiSquareRequest(
+            dataset_id="course_outcomes",
+            row_var="study_method",
+            col_var="exam_result",
+            options=ChiSquareOptions(
+                row_percentages=False, bar_plot=False, bar_plot_mode="row_percent"
+            ),
+        ),
+    )
+    assert all(
+        cell.row_percent is None
+        for row in hidden.contingency_table.rows
+        for cell in row.cells
+    )
+
+
 def test_edge_cases_cochran_zeros_identical_missing_and_numeric_categories() -> None:
     small_2x2 = _table_from_counts({("A", "X"): 1, ("A", "Y"): 6, ("B", "X"): 5, ("B", "Y"): 1})
     res_2x2 = _run_csv(small_2x2, row_var="r", col_var="c")

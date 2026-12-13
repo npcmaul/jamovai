@@ -313,6 +313,7 @@ const ALL_ANALYSES: AnalysisId[] = [
   "paired_ttest",
   "one_sample_ttest",
   "correlation_matrix",
+  "chi_square",
 ];
 
 const analysisControllers: Partial<Record<AnalysisId, AbortController>> = {};

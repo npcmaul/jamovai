@@ -3,12 +3,15 @@ import type { BarPlotLayout, BarPlotMode } from "../types/api";
 interface ChiSquareBarSVGProps {
   rowLabels: string[];
   colLabels: string[];
-  values: number[][];
+  values: (number | null)[][];
   mode: BarPlotMode;
   layout: BarPlotLayout;
 }
 
 const PALETTE = ["#0278C2", "#2B3378", "#059669", "#D97706", "#7C3AED", "#DB2777", "#0891B2", "#65A30D"];
+const [WIDTH, HEIGHT, LEFT, TOP, BOTTOM] = [640, 300, 56, 16, 64];
+const PLOT_W = WIDTH - LEFT - 16;
+const PLOT_H = HEIGHT - TOP - BOTTOM;
 
 function barColor(rowIdx: number): string {
   return PALETTE[rowIdx % PALETTE.length]!;
@@ -29,14 +32,17 @@ export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: 
   const nCols = colLabels.length;
   if (nRows === 0 || nCols === 0) return null;
 
-  const [width, height, left, top, bottom] = [640, 300, 56, 16, 64];
-  const plotW = width - left - 16;
-  const plotH = height - top - bottom;
-  const scaleMax = niceScaleMax(Math.max(...values.flat(), 0));
-  const y = (value: number) => top + plotH * (1 - value / scaleMax);
-  const bandW = plotW / nCols;
+  const columnTotals = colLabels.map((_, c) =>
+    values.reduce((sum, row) => sum + (row[c] ?? 0), 0),
+  );
+  const scaleSource =
+    layout === "stacked"
+      ? Math.max(...columnTotals, 0)
+      : Math.max(...values.flatMap((row) => row.map((value) => value ?? 0)), 0);
+  const scaleMax = niceScaleMax(scaleSource);
+  const y = (value: number) => TOP + PLOT_H * (1 - value / scaleMax);
+  const bandW = PLOT_W / nCols;
   const ticks = [0, 0.25, 0.5, 0.75, 1];
-  const stackedTotals = colLabels.map((_, c) => values.reduce((sum, row) => sum + (row[c] ?? 0), 0));
 
   return (
     <figure
@@ -56,7 +62,7 @@ export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: 
       </div>
       <div className="overflow-x-auto">
         <svg
-          viewBox={`0 0 ${width} ${height}`}
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           role="img"
           aria-label={`Bar plot of ${mode === "counts" ? "counts" : "row percentages"} by ${colLabels.join(", ")}`}
           className="h-auto w-full max-w-[680px]"
@@ -65,8 +71,8 @@ export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: 
             const gridY = y(scaleMax * tick);
             return (
               <g key={tick}>
-                <line x1={left} x2={width - 16} y1={gridY} y2={gridY} stroke="var(--plot-grid)" />
-                <text x={left - 8} y={gridY} textAnchor="end" dominantBaseline="middle" fill="var(--ink-muted)" fontSize={11}>
+                <line x1={LEFT} x2={WIDTH - 16} y1={gridY} y2={gridY} stroke="var(--plot-grid)" />
+                <text x={LEFT - 8} y={gridY} textAnchor="end" dominantBaseline="middle" fill="var(--ink-muted)" fontSize={11}>
                   {Math.round(scaleMax * tick)}
                 </text>
               </g>
@@ -74,61 +80,53 @@ export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: 
           })}
 
           {colLabels.map((colLabel, c) => {
-            const bandStart = left + c * bandW;
+            const bandStart = LEFT + c * bandW;
+            let cumulative = 0;
             return (
               <g key={colLabel}>
-                {layout === "grouped"
-                  ? rowLabels.map((rowLabel, r) => {
-                      const value = values[r]?.[c] ?? 0;
-                      const barW = (bandW * 0.72) / nRows;
-                      const x = bandStart + bandW * 0.14 + r * barW;
-                      return (
-                        <rect
-                          key={rowLabel}
-                          data-testid={`chi-square-bar-${r}-${c}`}
-                          x={x}
-                          y={y(value)}
-                          width={Math.max(2, barW - 2)}
-                          height={Math.max(0, top + plotH - y(value))}
-                          rx={2}
-                          fill={barColor(r)}
-                        >
-                          <title>{`${rowLabel} / ${colLabel}: ${formatValue(value, mode)}`}</title>
-                        </rect>
-                      );
-                    })
-                  : (() => {
-                      let cumulative = 0;
-                      return rowLabels.map((rowLabel, r) => {
-                        const value = values[r]?.[c] ?? 0;
-                        const segTop = y(cumulative + value);
-                        cumulative += value;
-                        return (
-                          <rect
-                            key={rowLabel}
-                            data-testid={`chi-square-bar-${r}-${c}`}
-                            x={bandStart + bandW * 0.25}
-                            y={segTop}
-                            width={bandW * 0.5}
-                            height={Math.max(0, y(cumulative) - segTop)}
-                            fill={barColor(r)}
-                          >
-                            <title>{`${rowLabel} / ${colLabel}: ${formatValue(value, mode)}`}</title>
-                          </rect>
-                        );
-                      });
-                    })()}
-                {layout === "stacked" && (
-                  <text x={bandStart + bandW / 2} y={y(stackedTotals[c] ?? 0) - 6} textAnchor="middle" fill="var(--ink-muted)" fontSize={10}>
-                    {formatValue(stackedTotals[c] ?? 0, mode)}
+                {rowLabels.map((rowLabel, r) => {
+                  const value = values[r]?.[c];
+                  if (value === null || value === undefined) return null;
+                  const barW = layout === "grouped" ? (bandW * 0.72) / nRows : bandW * 0.5;
+                  const x =
+                    layout === "grouped"
+                      ? bandStart + bandW * 0.14 + r * barW
+                      : bandStart + bandW * 0.25;
+                  const segTop = layout === "grouped" ? y(value) : y(cumulative + value);
+                  const segBottom = layout === "grouped" ? TOP + PLOT_H : y(cumulative + value);
+                  if (layout === "stacked") cumulative += value;
+                  return (
+                    <rect
+                      key={rowLabel}
+                      data-testid={`chi-square-bar-${r}-${c}`}
+                      x={x}
+                      y={segTop}
+                      width={Math.max(2, barW - (layout === "grouped" ? 2 : 0))}
+                      height={Math.max(0, segBottom - segTop)}
+                      rx={2}
+                      fill={barColor(r)}
+                    >
+                      <title>{`${rowLabel} / ${colLabel}: ${formatValue(value, mode)}`}</title>
+                    </rect>
+                  );
+                })}
+                {layout === "stacked" && mode === "counts" && (
+                  <text
+                    x={bandStart + bandW / 2}
+                    y={y(columnTotals[c] ?? 0) - 6}
+                    textAnchor="middle"
+                    fill="var(--ink-muted)"
+                    fontSize={10}
+                  >
+                    {formatValue(columnTotals[c] ?? 0, mode)}
                   </text>
                 )}
                 <text
                   x={bandStart + bandW / 2}
-                  y={top + plotH + 12}
+                  y={TOP + PLOT_H + 12}
                   textAnchor="end"
                   dominantBaseline="hanging"
-                  transform={`rotate(-25 ${bandStart + bandW / 2} ${top + plotH + 12})`}
+                  transform={`rotate(-25 ${bandStart + bandW / 2} ${TOP + PLOT_H + 12})`}
                   fill="var(--ink-secondary)"
                   fontSize={11}
                 >
@@ -139,8 +137,8 @@ export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: 
             );
           })}
 
-          <line x1={left} x2={width - 16} y1={top + plotH} y2={top + plotH} stroke="var(--plot-axis)" />
-          <line x1={left} x2={left} y1={top} y2={top + plotH} stroke="var(--plot-axis)" />
+          <line x1={LEFT} x2={WIDTH - 16} y1={TOP + PLOT_H} y2={TOP + PLOT_H} stroke="var(--plot-axis)" />
+          <line x1={LEFT} x2={LEFT} y1={TOP} y2={TOP + PLOT_H} stroke="var(--plot-axis)" />
         </svg>
       </div>
     </figure>

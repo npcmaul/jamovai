@@ -60,6 +60,7 @@ def _build_table(
 ) -> cs.ContingencyTable:
     row_tot, col_tot = observed.sum(axis=1), [int(v) for v in observed.sum(axis=0)]
     grand = int(observed.sum())
+    plot_row = opts.bar_plot and opts.bar_plot_mode == "row_percent"
     rows = [
         cs.ContingencyRow(
             row_level=r_lvl, total=(rt := int(row_tot[ri])), total_percent=100.0 * rt / grand,
@@ -67,7 +68,7 @@ def _build_table(
                 cs.ContingencyCell(
                     col_level=c_lvl, observed=(obs := int(observed[ri, ci])),
                     expected=float(expected[ri, ci]) if opts.expected_counts else None,
-                    row_percent=(100.0 * obs / rt) if opts.row_percentages else None,
+                    row_percent=(100.0 * obs / rt) if opts.row_percentages or plot_row else None,
                     col_percent=(100.0 * obs / col_tot[ci]) if opts.col_percentages else None,
                     total_percent=(100.0 * obs / grand) if opts.total_percentages else None,
                 )

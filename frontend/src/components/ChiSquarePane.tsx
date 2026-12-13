@@ -276,7 +276,7 @@ export function ChiSquarePane() {
           rowLabels={rowLabels}
           colLabels={colLabels}
           values={table.rows.map((row) =>
-            row.cells.map((cell) => (opts.bar_plot_mode === "counts" ? cell.observed : (cell.row_percent ?? 0))),
+            row.cells.map((cell) => (opts.bar_plot_mode === "counts" ? cell.observed : cell.row_percent)),
           )}
           mode={opts.bar_plot_mode}
           layout={opts.bar_plot_layout}

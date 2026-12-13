@@ -21,6 +21,19 @@ const SCORES_COLUMNS: ColumnInfo[] = [
   { name: "exam_score", kind: "numeric", measure_type: "continuous", unique_count: 46, missing_count: 0 },
 ];
 
+const OTHER_COLUMNS: ColumnInfo[] = [
+  { name: "ref", kind: "categorical", measure_type: "nominal", unique_count: 40, missing_count: 0 },
+  { name: "team", kind: "categorical", measure_type: "nominal", unique_count: 2, missing_count: 0 },
+  { name: "outcome", kind: "categorical", measure_type: "nominal", unique_count: 2, missing_count: 0 },
+];
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 const FULL_OPTIONS = {
   ...DEFAULT_CHI_SQUARE_OPTIONS,
   continuity_correction: true,
@@ -271,6 +284,163 @@ describe("Contingency Tables workspace slice (S3.6.b)", () => {
     const table = screen.getByTestId("chi-square-contingency-table");
     expect(within(table).queryByText("Expected")).toBeNull();
     expect(within(table).queryByText("% within row")).toBeNull();
+  });
+
+  it("discards a stale chi-square response after the dataset changes", async () => {
+    let resolveFirst: ((response: Response) => void) | null = null;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/datasets/other/preview")) {
+        return jsonResponse({
+          dataset: { id: "other", name: "other.csv", row_count: 40, columns: OTHER_COLUMNS },
+          rows: [],
+          preview_limit: 5000,
+        });
+      }
+      if (url.includes("/api/analyze/chi-square")) {
+        const body = JSON.parse(String(init?.body)) as { dataset_id: string };
+        if (body.dataset_id === "course_outcomes" && resolveFirst === null) {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return jsonResponse({
+          ...FULL_RESULT,
+          analysis: { ...FULL_RESULT.analysis, dataset_id: body.dataset_id },
+        });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    act(() => {
+      useWorkspaceStore.setState({
+        activeDatasetId: "course_outcomes",
+        columns: COURSE_COLUMNS,
+        activeAnalysis: "correlation_matrix",
+        chiSquareRowVar: "study_method",
+        chiSquareColVar: "exam_result",
+        chiSquareResult: null,
+      });
+    });
+    const pending = useWorkspaceStore.getState().runChiSquareAnalysis();
+
+    await act(async () => {
+      await useWorkspaceStore.getState().selectDataset("other");
+    });
+    expect(useWorkspaceStore.getState().activeDatasetId).toBe("other");
+    expect(useWorkspaceStore.getState().chiSquareResult).toBeNull();
+
+    await act(async () => {
+      resolveFirst?.(jsonResponse(FULL_RESULT));
+      await pending;
+    });
+    expect(useWorkspaceStore.getState().chiSquareResult).toBeNull();
+  });
+
+  it("never turns missing row percentages into zero-height bars", () => {
+    const percentOptions = {
+      ...FULL_OPTIONS,
+      row_percentages: false,
+      bar_plot_mode: "row_percent" as const,
+    };
+    act(() => {
+      useWorkspaceStore.setState({
+        chiSquareOptions: percentOptions,
+        chiSquareResult: {
+          ...FULL_RESULT,
+          analysis: { ...FULL_RESULT.analysis, options: percentOptions },
+          contingency_table: {
+            ...FULL_RESULT.contingency_table,
+            rows: FULL_RESULT.contingency_table.rows.map((row) => ({
+              ...row,
+              cells: row.cells.map((cell) => ({ ...cell, row_percent: null })),
+            })),
+          },
+        },
+      });
+    });
+
+    render(<App initialEntered />);
+    expect(screen.getByText("Bar Plot (% within row)")).toBeInTheDocument();
+    expect(screen.queryAllByTestId(/^chi-square-bar-\d/)).toHaveLength(0);
+  });
+
+  it("sizes stacked bars by column totals and hides the row-percent stack label", () => {
+    const stackedCounts = {
+      ...FULL_OPTIONS,
+      row_percentages: false,
+      bar_plot_layout: "stacked" as const,
+    };
+    const table = {
+      ...FULL_RESULT.contingency_table,
+      rows: [
+        {
+          row_level: "Spaced",
+          cells: [
+            { col_level: "Pass", observed: 16, expected: 14, row_percent: 53.3, col_percent: 76.2, total_percent: 26.7 },
+            { col_level: "Fail", observed: 14, expected: 16, row_percent: 46.7, col_percent: 35.9, total_percent: 23.3 },
+          ],
+          total: 30,
+          total_percent: 50,
+        },
+        {
+          row_level: "Crammed",
+          cells: [
+            { col_level: "Pass", observed: 5, expected: 7, row_percent: 16.7, col_percent: 23.8, total_percent: 8.3 },
+            { col_level: "Fail", observed: 25, expected: 23, row_percent: 83.3, col_percent: 64.1, total_percent: 41.7 },
+          ],
+          total: 30,
+          total_percent: 50,
+        },
+      ],
+      col_totals: [21, 39],
+      col_total_percents: [35, 65],
+    };
+    act(() => {
+      useWorkspaceStore.setState({
+        chiSquareOptions: stackedCounts,
+        chiSquareResult: {
+          ...FULL_RESULT,
+          analysis: { ...FULL_RESULT.analysis, options: stackedCounts },
+          contingency_table: table,
+        },
+      });
+    });
+
+    const { unmount } = render(<App initialEntered />);
+    const countPlot = screen.getByTestId("chi-square-bar-plot");
+    const countRects = Array.from(countPlot.querySelectorAll("rect"));
+    expect(countRects).toHaveLength(4);
+    for (const rect of countRects) {
+      const top = Number(rect.getAttribute("y"));
+      const height = Number(rect.getAttribute("height"));
+      expect(top).toBeGreaterThanOrEqual(16);
+      expect(top + height).toBeLessThanOrEqual(236.001);
+    }
+    expect(within(countPlot).getByText("39")).toBeInTheDocument();
+    unmount();
+
+    const percentOptions = { ...stackedCounts, row_percentages: true, bar_plot_mode: "row_percent" as const };
+    act(() => {
+      useWorkspaceStore.setState({
+        chiSquareOptions: percentOptions,
+        chiSquareResult: {
+          ...FULL_RESULT,
+          analysis: { ...FULL_RESULT.analysis, options: percentOptions },
+          contingency_table: table,
+        },
+      });
+    });
+    render(<App initialEntered />);
+    const percentPlot = screen.getByTestId("chi-square-bar-plot");
+    for (const rect of Array.from(percentPlot.querySelectorAll("rect"))) {
+      const top = Number(rect.getAttribute("y"));
+      const height = Number(rect.getAttribute("height"));
+      expect(top).toBeGreaterThanOrEqual(16);
+      expect(top + height).toBeLessThanOrEqual(236.001);
+    }
+    expect(within(percentPlot).queryByText(/^\d+(\.\d+)?%$/)).toBeNull();
   });
 
   it("switches bar mode and layout through the store and options panel", async () => {
