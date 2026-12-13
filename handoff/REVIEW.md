@@ -1,12 +1,12 @@
-# Adversarial review - Milestone 3 Slice 3.5.c (Regression -> Correlation Matrix Click-to-Explain & 3 Micro-Fixes)
+# Adversarial review - Milestone 3 Slice 3.6.a (Frequencies -> Contingency Tables / Chi-Square Backend, Syntax & Dataset)
 
 Verdict: **PASS** (no blocking findings)
 
-Audited `HEAD`: `ffe257cbc5a29895acd254abaef3858c4902dced` (`feat/correlation-matrix-explain`).
-Base: `8e0449a` (`feat/correlation-matrix-ui`).
+Audited `HEAD`: `a026a8b6310f81088bf44a9dd8cbfa600222426b` (`feat/chi-square-backend`).
+Base: `857b494` (`origin/main`).
 Reviewer: `@interrogator` (fresh-context cross-family audit).
-Scope & LoC: `17` files (`+966 / -92`); net production logic across `backend/app/` and `frontend/src/` is `398` LoC (`+483 / -85`), within the `<= 400` LoC budget; zero `.github/workflows/` edits.
-Top Finding Fixed: None (first-pass `PASS`; verified `0` blocking findings across 18-target 1-to-1 `correlation.*` coverage, pair-scoped grounding and follow-up refinement preservation, `extra="forbid"` + `n < 2` singleton privacy, the 3 micro-fixes including 6-`test_id` `syntax.*` dispatch, Citrus zero-border SVG `<g>` / `<td>` highlight isolation, and live full-stack browser smoke with zero console diagnostics).
+Scope & LoC: `11` files (`+928 / -60`); net production logic in `backend/app/` is `399` LoC (`+454 / -55`, `0` edits in `frontend/src/`), within the `<= 400` LoC budget; zero `.github/workflows/` edits.
+Top Finding Fixed: None (first-pass `PASS`; verified `0` blocking findings across SciPy analytical parity, option independence when `chi_squared=False`, `2x2` vs `r x c` gates, exact Cochran boundary behavior, sparse/zero-cell/scientific-notation/`N=2` edge cases, `_StrictModel` extra-field rejection, shared `_run_analysis` 404/422 preservation across all `7` routes, `-W error` subprocess syntax parity, dataset registry ordering, and live port `8015` smoke).
 
 No production code was edited by this review; only `handoff/REVIEW.md`, `docs/ROADMAP.md`, and `docs/FEATURE_MAP.md` were updated.
 
@@ -15,35 +15,31 @@ No production code was edited by this review; only `handoff/REVIEW.md`, `docs/RO
 | Gate | Command | Result |
 |---|---|---|
 | Backend lint | `cd backend && .venv/bin/ruff check app tests` | `PASS` (`All checks passed!`) |
-| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`259 passed, 1 warning in 17.69s`; only pre-existing Starlette/`httpx2` deprecation, zero `ResourceWarning`) |
+| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`264 passed, 1 warning in 25.67s`; only pre-existing Starlette/`httpx2` deprecation, zero `ResourceWarning`) |
 | Frontend types | `cd frontend && npx tsc --noEmit` | `PASS` (exit `0`) |
-| Frontend tests | `cd frontend && npx vitest run` | `PASS` (`18` files, `80` tests; `CorrelationMatrix.test.tsx` `8/8`) |
-| Frontend build | `cd frontend && npm run build` | `PASS` (`dist/assets/index-COmhBQuT.js` `497.63 kB` / gzip `137.15 kB`, CSS `34.87 kB` / gzip `7.76 kB`) |
+| Frontend tests | `cd frontend && npx vitest run` | `PASS` (`18` files, `80` tests) |
 | Hygiene | `bash /home/maul/Projects/github/npcmaul/agent-stack/scripts/verify-hygiene.sh --base origin/main --json /home/maul/Projects/github/jamovai` | `PASS` (`failures: 0`: whitespace, sensitive files, anti-cheating, suppressions, raw secrets all clean) |
-| Comment/suppression audit | `comment-sicko` subagent across all 14 changed code/test files | `PASS` (`0` newly added comments, `0` docstrings, `0` lint/type suppressions, `0` workarounds) |
-| Adversarial backend & DOM probes | Custom Python probe matrix (18 emitted frontend IDs vs `_resolve_key` -> `_CONCEPTS`, 5 depths + alt ELI5, NA/`0.0`/`-0.0`/`-0.0001`, `extra="forbid"`, 6-`test_id` `syntax.*` dispatch, `prompts.py` correlation + `normality_violated` guard, zero HTML `\0` attributes) | `PASS` (all assertions green) |
-| Live full-stack browser smoke (isolated ports `8015` + `5173`, tab closed & both servers stopped and verified closed via `ss -tlnp`) | `Try` -> `Regression -> Correlation Matrix` -> `study_scores` `1 numeric variable` copy -> `Load Study Habits` -> `Ctrl+Click` Pearson `r` (`sleep_hours` vs `study_hours`) + `I don't understand` -> `Simpler` (`ELI5`) -> `More technical` -> `Ctrl+Click` heatmap tile `heatmap-cell-1-0` -> `Ctrl+Click` heatmap `<figcaption>` -> `Ctrl+Click` `Spearman's rho` option -> `Ctrl+Click` `Syntax Preview` -> enable `95% CI` & `Ctrl+Click` `95% CI` cell | `PASS`: zero console/React diagnostics, `0` `.rounded-2xl` cards, voice starts muted (`aria-pressed="false"`), ELI5 `18` words zero jargon, pair preserved across refinements, ONLY clicked `<g>` or `<td>` gets `data-explain-active="true"` with `outlineStyle: "none"` and `borderStyle: "none"`, no accidental option/syntax toggles on `Ctrl+Click`, `Syntax Preview` explains `Correlation Matrix` without `Independent Samples t-test` leak |
+| Comment/suppression audit | `comment-sicko` subagent across all `8` changed Python files | `PASS` (`0` newly added source comments, `0` docstrings, `0` lint/type suppressions) |
+| Adversarial backend & `-W error` syntax probes | Custom probe matrix (`N=2` `[[1,0],[0,1]]`, sparse `3x3` G-test, Cochran exact `20.0%` with `min_expected >= 1.0` vs `< 1.0`, `20` vs `21` level cap, option independence & all-off, scientific notation + padded/quoted headers, `_StrictModel` extra-field rejection on all `9` models, `_run_analysis` `404` across all `7` `/api/analyze/*` routes) | `PASS` (all assertions green under `-W error`) |
+| Live backend smoke (isolated port `8015`, stopped and verified closed via `ss -tlnp`; `8088` untouched) | `GET /api/health`, `GET /api/datasets`, `POST /api/analyze/chi-square` (`2x2` all options + `-W error` syntax, `3x2` non-2x2 gates, effect-only with `chi_squared=False`, `422` same-column/unknown-field, `404` missing dataset) | `PASS`: datasets `['study_scores', 'study_habits', 'course_outcomes']`, `2x2` `chi2=8.8645`, `V=0.3844`, `compute_ms=4.263`, `3x2` `is_2x2=False` / `phi=None` / `V=0.2097`, effect-only & error paths exact |
 
 ## Checklist audit summary
 
-- **18-target 1-to-1 coverage & zero unmapped IDs:** All `18` `correlation.*` IDs emitted across `CorrelationOptionsPanel.tsx` (`8`), `CorrelationMatrixPane.tsx` (`8`), and `CorrelationHeatmapSVG.tsx` (`2`) resolve cleanly via `_resolve_key` in `correlation_fallback.py` into `_CONCEPTS` (zero fallback to `_GENERIC`), with `5` distinct depths (`0..4`) and `<= 45`-word zero-jargon ELI5 at `depth == 0` (both default and alternate `revision_step % 2 == 1`).
-- **Pair-scoped grounding & refinement preservation:** `readFocusPair`, `summarizeCorrelation`, and `explainStore.ts` (`buildFollowUpPayload`) preserve clicked `(var_x, var_y)` and active correlation method across `I don't understand` / `Simpler` / `More technical` refinements, while matrix-wide targets (`correlation.option.*`, `correlation.plot.heatmap`, `syntax.preview`) keep `grouping_var == ""` and report matrix-level counts and strongest pair.
-- **Edge cases & zero raw-row privacy:** `ConfigDict(extra="forbid")` rejects unknown keys on `ExplainAnalysisSummary` and `ExplainResultsSummary`; `n < 2` singleton cells suppress non-count `data-explain-value` in `CorrelationMatrixPane.tsx` and `CorrelationHeatmapSVG.tsx` and null out `corr_estimate`/`corr_p`/`corr_ci_*` in `contextAssembler.ts`; `None`/`NA` renders cleanly without `"None"`; `0.0` / `-0.0` / `-0.0001` normalize to `"0.000"` without being dropped as falsy; zero HTML `\0` attributes appear in JSX.
-- **3 micro-fixes (`Q3: A`):**
-  - `_explain_dataset_or_syntax` dispatches accurately across all `6` `test_id` values (`independent_ttest`, `descriptives`, `one_way_anova`, `paired_ttest`, `one_sample_ttest`, `correlation_matrix`) with zero `"by  using"` or stale t-test leaks, and `SyntaxPreviewButton` in `AnalysisChrome.tsx` wires `data-explain-id="syntax.preview"` across all `6` panes (`handoff/GARDENING_QUEUE.md` row `34` marked `WEEDED`).
-  - `CorrelationMatrixPane.tsx` pluralizes `0 numeric variables` vs `1 numeric variable` accurately.
-  - `inkForCorrelation` in `CorrelationHeatmapSVG.tsx` uses WCAG 2.1 relative luminance (`< 0.198`) to pick the higher-contrast ink (`0.55`, `-0.55`, `-0.65` -> `#111827`; `0.98`, `-0.70` -> `#ffffff`).
-- **Citrus SVG highlight invariant:** Verified in CSS (`index.css`) and live computed styles that active `<td>` and `<g>` targets emit zero border/outline/ring highlights and isolate `data-explain-active="true"` via unique `(id, label)` matching (`<figure>` remains inactive when a lower-triangle `<g>` tile is selected, and vice versa).
+- **SciPy analytical parity & option independence:** Verified `compute_chi_square` matches `scipy.stats.chi2_contingency` (Pearson `correction=False`, Yates `correction=True`, Likelihood ratio `lambda_="log-likelihood"`), `scipy.stats.fisher_exact`, and `scipy.stats.contingency.association(method="cramer")`, with unsigned `Phi = sqrt(chi2 / N)` and `Contingency coefficient = sqrt(chi2 / (chi2 + N))` computed independently even when `chi_squared=False`.
+- **`2x2` vs `r x c` gates & Cochran's rule:** Verified `continuity_correction`, `fisher_exact`, and `phi` return `None` with explicit user-facing notes on `3x2` and `3x3` tables without errors; verified Cochran's rule (`cells_below_5_pct > 20.0 or min_expected < 1.0`) passes at exact `20.0%` when `min_expected >= 1.0`, triggers when `min_expected < 1.0` or `> 20.0%`, recommends Fisher's exact test on `2x2`, and emits the approximation warning on larger tables.
+- **Zero cells, identical proportions, missing & numeric-coded categories:** Verified `[[1, 0], [0, 1]]`, `[[10, 0], [0, 10]]`, sparse `3x3`, `[[10, 10], [10, 10]]`, `NA`/blank rows, and numeric `-0.0` / `1.0` / `1e-05` keys (`canonical_group_key` parity with `cat_key` in `syntax.py`), plus exact `20`-level ceiling (`21` rejected with `422`).
+- **Schema strictness & shared `_run_analysis` in `main.py`:** Verified `_StrictModel` (`ConfigDict(extra="forbid")`) rejects extra fields on all chi-square schemas and `_run_analysis` preserves exact `404` / `422` semantics across all `7` `/api/analyze/*` endpoints.
+- **Reproducible Python syntax parity (`subprocess -W error`):** Verified `generate_chi_square_syntax` compiles and runs warning-free against `course_outcomes.csv` (`2x2`, `3x2`, effect-only, all-off) and uploaded/renamed/numeric/scientific-notation CSVs with exact statistic parity.
+- **Dataset registry ordering:** Verified `study_scores` stays at index `0`, `study_habits` at `1`, and `course_outcomes` (`60` clean rows, `4` columns) at `2`.
 
-## Non-blocking observations (optional cleanup in a future polish wave)
+## Non-blocking observations (optional future cleanup)
 
-- `backend/app/explain/correlation_fallback.py:18,103`: `_METHODS = {"pearson", "spearman", "kendall"}` is defined twice in the same module (line `18` is shadowed by line `103`).
-- `backend/app/explain/correlation_fallback.py:157,167,171`: `p = less than 0.001` becomes `"p equals less than 0.001"` after `sanitize_for_speech`; emitting `p < 0.001` (matching `p < .05` on line `180`) avoids the double phrasing when spoken.
-- Minor cross-file constants (`METRIC_TITLES` vs `METHOD_LABEL` across `CorrelationHeatmapSVG.tsx` / `CorrelationMatrixPane.tsx`, and inline `pair.n >= 2` vs `MIN_NON_IDENTIFYING_GROUP_N`) could be shared during a future refactor.
-- No new systemic anti-pattern (`Count >= 2`) was introduced; `handoff/GARDENING_QUEUE.md` required no new rows.
+- `backend/app/stats/syntax.py:1011-1019`: `_csv_preamble_lines("False", ...)` emits an unused `group_key` helper alongside `cat_key(raw, is_num)`; making `group_key` optional or parameterized in `_csv_preamble_lines` would trim generated scripts cleanly.
+- `backend/app/stats/chi_square.py:15,102,152`: `ALPHA = 0.05` repeats sibling stats modules (candidate for `app/stats/primitives.py`), and `expected` can reuse `base.expected_freq` directly instead of calling `expected_freq(observed)` twice.
+- No new systemic defect (`Count >= 2`) was introduced; `handoff/GARDENING_QUEUE.md` required no additions.
 
 ## Verdict
 
-**PASS** at `ffe257cbc5a29895acd254abaef3858c4902dced`.
+**PASS** at `a026a8b6310f81088bf44a9dd8cbfa600222426b`.
 
-@poteto: Slice `S3.5.c` is updated to `PASS` in `docs/ROADMAP.md` and `docs/FEATURE_MAP.md`. Commit the review/status doc updates cleanly if desired, present the 1-Screen Evidence Report for `S3.5.c` to Maulana, and leave pushing to `origin` for explicit approval.
+@poteto: Slice `S3.6.a` is updated to `PASS` in `docs/ROADMAP.md` and `docs/FEATURE_MAP.md`. Commit the review/status doc updates cleanly if desired, present the 1-Screen Evidence Report for `S3.6.a` to Maulana, and leave pushing to `origin` for explicit approval.
