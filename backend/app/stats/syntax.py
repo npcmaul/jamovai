@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.schemas.anova import OneWayAnovaOptions
+from app.schemas.correlation import CorrelationMatrixOptions
 from app.schemas.descriptives import DescriptivesOptions
 from app.schemas.one_sample_ttest import OneSampleTTestOptions
 from app.schemas.paired_ttest import PairedTTestOptions
@@ -918,4 +919,70 @@ def generate_paired_ttest_syntax(
             ]
         )
 
+    return "\n".join(lines) + "\n"
+
+
+def generate_correlation_syntax(
+    *, dataset_name: str, variables: list[str], options: CorrelationMatrixOptions,
+    column_renames: dict[str, str] | None = None, variable_labels: dict[str, str] | None = None,
+    value_labels: dict[str, dict[str, str]] | None = None,
+    measure_types: dict[str, str] | None = None,
+) -> str:
+    var_labels = {v: (variable_labels or {}).get(v, v) for v in variables}
+    metadata_lines = _metadata_header_lines(
+        variable_labels=variable_labels, value_labels=value_labels, measure_types=measure_types
+    )
+    pair_header = (
+        "        print(f'{VAR_LABELS[vx]} vs {VAR_LABELS[vy]} (n={n}):')"
+        if options.report_n else "        print(f'{VAR_LABELS[vx]} vs {VAR_LABELS[vy]}:')"
+    )
+    lines: list[str] = [
+        "# JamovAI - Reproducible Correlation Matrix (Python)",
+        "import csv", "import math", "import sys", "import numpy as np",
+        "from scipy import stats", "",
+        f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
+        f"VARIABLES = {list(variables)!r}", f"VAR_LABELS = {var_labels!r}", *metadata_lines, "",
+        *_csv_preamble_lines("False", column_renames=column_renames), "", "",
+        "def sig_stars(p):",
+        "    return '***' if p < 0.001 else '**' if p < 0.01 else '*' if p < 0.05 else ''", "", "",
+        "def print_metric(name, est, p_val, ci_text=''):",
+        "    parts = [f'{name}={est:.3f}' + ci_text]",
+        f"    if {options.report_significance!r}:",
+        "        parts.append(f'p={p_val:.5f}')",
+        f"    if {options.flag_significant!r}:",
+        "        if stars := sig_stars(p_val):",
+        "            parts.append(stars)",
+        "    print('  ' + ', '.join(parts))", "",
+        "for i in range(1, len(VARIABLES)):",
+        "    for j in range(i):",
+        "        vx, vy = VARIABLES[i], VARIABLES[j]",
+        "        pairs = [(a, b) for r in rows if (a := to_number(r.get(vx))) is not None "
+        "and (b := to_number(r.get(vy))) is not None]",
+        "        arr, n = np.asarray(pairs, dtype=np.float64), len(pairs)",
+        pair_header,
+        "        if n < 3 or float(np.ptp(arr[:, 0])) == 0.0 or float(np.ptp(arr[:, 1])) == 0.0:",
+        "            print('  NA (insufficient or constant data)')", "            continue",
+        "        x, y = arr[:, 0], arr[:, 1]",
+    ]
+    if options.pearson:
+        lines.extend([
+            "        pr = stats.pearsonr(x, y)",
+            "        pr_r = max(-1.0, min(1.0, float(pr.statistic)))",
+            "        ci_text = ''",
+            f"        if {options.ci!r} and n >= 4:",
+            "            ci_l, ci_h = (pr_r, pr_r) if abs(pr_r) >= 1.0 else "
+            "(float((c := pr.confidence_interval(0.95)).low), float(c.high))",
+            "            ci_text = f' 95% CI=[{ci_l:.3f}, {ci_h:.3f}]'",
+            "        print_metric(\"Pearson's r\", pr_r, float(pr.pvalue), ci_text)",
+        ])
+    for enabled, label, call in (
+        (options.spearman, "Spearman's rho", "stats.spearmanr(x, y)"),
+        (options.kendall, "Kendall's tau-b", "stats.kendalltau(x, y, variant='b')"),
+    ):
+        if enabled:
+            lines.extend([
+                f"        res = {call}",
+                "        print_metric("
+                f"{label!r}, max(-1.0, min(1.0, float(res.statistic))), float(res.pvalue))",
+            ])
     return "\n".join(lines) + "\n"

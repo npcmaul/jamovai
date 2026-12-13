@@ -12,6 +12,7 @@ from app.explain.cache import StaticConceptCache
 from app.explain.service import handle_explain_websocket
 from app.llm.client import LLMClient, OpenAICompatibleLLMClient
 from app.schemas.anova import OneWayAnovaRequest, OneWayAnovaResponse
+from app.schemas.correlation import CorrelationMatrixRequest, CorrelationMatrixResponse
 from app.schemas.dataset import (
     DatasetCellUpdateRequest,
     DatasetCellUpdateResponse,
@@ -204,6 +205,20 @@ def create_app(
             )
         try:
             return engine.run_one_sample_ttest(record, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/analyze/correlation-matrix", response_model=CorrelationMatrixResponse)
+    def analyze_correlation_matrix(
+        payload: CorrelationMatrixRequest,
+    ) -> CorrelationMatrixResponse:
+        record = registry.get(payload.dataset_id)
+        if record is None:
+            raise HTTPException(
+                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
+            )
+        try:
+            return engine.run_correlation_matrix(record, payload)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

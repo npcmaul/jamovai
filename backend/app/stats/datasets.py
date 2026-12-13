@@ -296,13 +296,14 @@ class DatasetRegistry:
         self._load_builtin_datasets()
 
     def _load_builtin_datasets(self) -> None:
-        study_scores_path = self._data_dir / "study_scores.csv"
-        if study_scores_path.exists():
-            record = parse_csv_bytes(
-                study_scores_path.read_bytes(),
-                dataset_id="study_scores",
-                name="study_scores.csv",
-            )
+        for dataset_id, filename in (
+            ("study_scores", "study_scores.csv"),
+            ("study_habits", "study_habits.csv"),
+        ):
+            path = self._data_dir / filename
+            if not path.exists():
+                continue
+            record = parse_csv_bytes(path.read_bytes(), dataset_id=dataset_id, name=filename)
             self._datasets[record.summary.id] = record
             self._builtin_ids.add(record.summary.id)
 

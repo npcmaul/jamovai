@@ -116,11 +116,12 @@ def test_n5_dataset_registry_lru_eviction_keeps_builtin() -> None:
 
     # Built-in study_scores MUST survive; oldest 2 uploads evicted; newest 10 kept
     assert registry.get("study_scores") is not None
+    assert registry.get("study_habits") is not None
     assert registry.get(uploaded_ids[0]) is None
     assert registry.get(uploaded_ids[1]) is None
     for surviving_id in uploaded_ids[2:]:
         assert registry.get(surviving_id) is not None
-    assert len(registry.list_summaries()) == 11  # 1 builtin + 10 uploads
+    assert len(registry.list_summaries()) == 12
 
 
 def test_n6_generated_syntax_handles_non_numeric_and_zero_variance(tmp_path: Path) -> None:

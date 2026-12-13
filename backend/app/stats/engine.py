@@ -10,6 +10,7 @@ import numpy as np
 from scipy import stats as scipy_stats
 
 from app.schemas.anova import OneWayAnovaRequest, OneWayAnovaResponse
+from app.schemas.correlation import CorrelationMatrixRequest, CorrelationMatrixResponse
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.one_sample_ttest import OneSampleTTestRequest, OneSampleTTestResponse
 from app.schemas.paired_ttest import PairedTTestRequest, PairedTTestResponse
@@ -26,6 +27,7 @@ from app.schemas.stats import (
     TTestRow,
 )
 from app.stats.anova import compute_one_way_anova
+from app.stats.correlation import compute_correlation_matrix
 from app.stats.datasets import DatasetRecord
 from app.stats.descriptives import compute_descriptives
 from app.stats.one_sample_ttest import compute_one_sample_ttest
@@ -72,6 +74,12 @@ class StatsEngine(Protocol):
         request: OneSampleTTestRequest,
     ) -> OneSampleTTestResponse: ...
 
+    def run_correlation_matrix(
+        self,
+        dataset: DatasetRecord,
+        request: CorrelationMatrixRequest,
+    ) -> CorrelationMatrixResponse: ...
+
 
 class SciPyStatsEngine:
     """Fast local SciPy/NumPy implementation of StatsEngine."""
@@ -103,6 +111,13 @@ class SciPyStatsEngine:
         request: OneSampleTTestRequest,
     ) -> OneSampleTTestResponse:
         return compute_one_sample_ttest(dataset, request)
+
+    def run_correlation_matrix(
+        self,
+        dataset: DatasetRecord,
+        request: CorrelationMatrixRequest,
+    ) -> CorrelationMatrixResponse:
+        return compute_correlation_matrix(dataset, request)
 
     def run_independent_ttest(
         self,
