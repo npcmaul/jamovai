@@ -50,7 +50,12 @@ class ExplainAnalysisSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     test_id: Literal[
-        "independent_ttest", "descriptives", "one_way_anova", "paired_ttest", "one_sample_ttest"
+        "independent_ttest",
+        "descriptives",
+        "one_way_anova",
+        "paired_ttest",
+        "one_sample_ttest",
+        "correlation_matrix",
     ] = "independent_ttest"
     dependent_var: str
     grouping_var: str = ""
@@ -107,6 +112,16 @@ class ExplainResultsSummary(BaseModel):
     one_sample_ci_high: float | None = None
     one_sample_d: float | None = None
     one_sample_test_value: float | None = None
+    corr_method: Literal["pearson", "spearman", "kendall"] | None = None
+    corr_estimate: float | None = None
+    corr_p: float | None = None
+    corr_ci_low: float | None = None
+    corr_ci_high: float | None = None
+    corr_pair_n: int | None = None
+    corr_pair_count: int | None = None
+    corr_sig_count: int | None = None
+    corr_strongest_pair: str | None = None
+    corr_strongest_r: float | None = None
 
 
 class ExplainContextPayload(BaseModel):

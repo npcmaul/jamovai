@@ -143,6 +143,7 @@ export function App({ initialEntered = false }: AppProps) {
         anovaResult: wsState.anovaResult,
         pairedResult: wsState.pairedResult,
         oneSampleResult: wsState.oneSampleResult,
+        correlationResult: wsState.correlationResult,
       },
       {
         audioEnabled: false,
@@ -150,6 +151,7 @@ export function App({ initialEntered = false }: AppProps) {
         refinementDirection: "none",
         revisionStep: 0,
         focusVariable: resolved.variable,
+        focusPair: resolved.focusPair,
       },
     );
     useExplainStore.getState().openAndExplain(payload, resolved.anchor);

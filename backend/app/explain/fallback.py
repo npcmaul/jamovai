@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.explain.anova_fallback import build_anova_fallback
 from app.explain.cache import SEED_STATIC_CONCEPTS
+from app.explain.correlation_fallback import build_correlation_fallback
 from app.explain.descriptives_fallback import build_descriptives_fallback
 from app.explain.one_sample_fallback import build_one_sample_fallback
 from app.explain.paired_fallback import build_paired_fallback
@@ -648,42 +649,51 @@ def _explain_dataset_or_syntax(payload: ExplainContextPayload, depth: int) -> st
             "The code drawer prints the exact Python steps matching your current checkboxes. "
             "You can copy it to repeat the same check outside this app."
         )
-    if analysis.test_id == "descriptives":
-        scope = (
-            f"{analysis.dependent_var} split by {analysis.grouping_var}"
-            if analysis.grouping_var
-            else analysis.dependent_var
-        )
-        if depth == ExplanationDepth.BRIDGE:
-            return (
-                f"Think of this code panel as a reproducible recipe for summarizing {scope}. "
-                "Toggling checkboxes updates the script automatically."
-            )
-        if depth == ExplanationDepth.TECHNICAL:
-            return (
-                f"This generated SciPy and NumPy script reproduces Descriptives for {scope} "
-                "with per-variable missing deletion, sample SD (ddof=1), quantiles, and optional "
-                "Shapiro-Wilk and Tukey boxplot summaries."
-            )
-        return (
-            f"This Python preview reproduces the active Descriptives summary for {scope} "
-            "using SciPy and NumPy."
-        )
+    dep, grp = analysis.dependent_var, analysis.grouping_var
+    scope_by = f"{dep} split by {grp}" if grp else dep
+    corr_scope = ", ".join(analysis.group_order) if analysis.group_order else dep
+    syntax_meta: dict[str, tuple[str, str, str, str]] = {
+        "descriptives": (
+            "Descriptives summary", f"summarizing {scope_by}", scope_by,
+            "per-variable deletion, sample SD, quantiles, Shapiro-Wilk, and Tukey summaries",
+        ),
+        "one_way_anova": (
+            "One-Way ANOVA", f"comparing {dep} across {grp}", f"{dep} by {grp}",
+            "Fisher's F, Welch's F, Levene's test, Shapiro-Wilk checks, and post-hoc tests",
+        ),
+        "paired_ttest": (
+            "Paired Samples t-test", f"comparing {dep} vs {grp}", f"{dep} vs {grp}",
+            "row-wise differences, paired t ratio (n - 1 df), 95% CI, and Cohen's d_z",
+        ),
+        "one_sample_ttest": (
+            "One-Sample t-test", f"testing {dep}", dep,
+            "complete-case filtering, Student's t (n - 1 df), 95% CI, and Cohen's d",
+        ),
+        "correlation_matrix": (
+            "Correlation Matrix", f"correlating {corr_scope}", corr_scope,
+            "pairwise deletion, Pearson's r with Fisher-z 95% CI, Spearman's rho, and tau-b",
+        ),
+        "independent_ttest": (
+            "Independent Samples t-test", f"comparing {dep} across {grp}", f"{dep} by {grp}",
+            "listwise deletion, mean-centered Levene, Welch-Satterthwaite df, and Cohen's d",
+        ),
+    }
+    title, bridge_action, tech_scope, tech_details = syntax_meta.get(
+        analysis.test_id, syntax_meta["independent_ttest"]
+    )
     if depth == ExplanationDepth.BRIDGE:
         return (
-            f"Think of this code panel as a reproducible recipe for comparing "
-            f"{analysis.dependent_var} across {analysis.grouping_var}. Toggling checkboxes "
-            "updates the script automatically."
+            f"Think of this code panel as a reproducible recipe for {bridge_action}. "
+            "Toggling checkboxes updates the script automatically."
         )
     if depth == ExplanationDepth.TECHNICAL:
         return (
-            f"This generated SciPy and NumPy script mirrors your active options for "
-            f"{analysis.dependent_var} by {analysis.grouping_var}, including listwise deletion, "
-            "mean-centered Levene, Welch-Satterthwaite df, and pooled Cohen's d."
+            f"This generated SciPy and NumPy script mirrors your active {title} options "
+            f"for {tech_scope}, including {tech_details}."
         )
     return (
-        f"This Python preview reproduces the active Independent Samples t-test for "
-        f"{analysis.dependent_var} by {analysis.grouping_var} using SciPy and NumPy."
+        f"This Python preview reproduces the active {title} for {tech_scope} "
+        "using SciPy and NumPy."
     )
 
 
@@ -823,6 +833,9 @@ def build_context_aware_fallback(payload: ExplainContextPayload) -> str:
 
     if payload.analysis.test_id == "one_sample_ttest":
         return build_one_sample_fallback(payload, depth)
+
+    if payload.analysis.test_id == "correlation_matrix":
+        return build_correlation_fallback(payload, depth)
 
     if target_id == "ttest.option.student_t":
         return _explain_student_option(payload, depth)

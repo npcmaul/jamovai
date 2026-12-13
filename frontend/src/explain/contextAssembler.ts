@@ -1,5 +1,7 @@
 import type {
   AnalysisId,
+  CorrelationMatrixResponse,
+  CorrelationMethod,
   DescriptivesResponse,
   IndependentTTestOptions,
   IndependentTTestResponse,
@@ -19,6 +21,19 @@ import type {
   ExplainUserLevel,
   RefinementDirection,
 } from "../types/explain";
+
+export function readFocusPair(el: Element | null | undefined): readonly [string, string] | undefined {
+  const pairEl = el?.closest("[data-explain-var-x][data-explain-var-y]");
+  const varX = pairEl?.getAttribute("data-explain-var-x")?.trim();
+  const varY = pairEl?.getAttribute("data-explain-var-y")?.trim();
+  return varX && varY ? [varX, varY] : undefined;
+}
+
+function enabledOptions(options: object): string[] {
+  return Object.entries(options)
+    .filter(([, enabled]) => Boolean(enabled))
+    .map(([key]) => key);
+}
 
 const VALID_KINDS = new Set<ExplainTargetKind>([
   "option_control",
@@ -120,6 +135,7 @@ export interface ResolvedExplainTarget {
   target: ExplainTarget;
   anchor: Element;
   variable?: string;
+  focusPair?: readonly [string, string];
 }
 
 /**
@@ -159,9 +175,13 @@ export function resolveExplainTargetFromOrigin(
         .closest("[data-explain-variable]")
         ?.getAttribute("data-explain-variable")
         ?.trim();
-      return variable
-        ? { target, anchor: explicitEl, variable }
-        : { target, anchor: explicitEl };
+      const focusPair = readFocusPair(explicitEl);
+      return {
+        target,
+        anchor: explicitEl,
+        ...(variable ? { variable } : {}),
+        ...(focusPair ? { focusPair } : {}),
+      };
     }
   }
 
@@ -208,6 +228,7 @@ export interface WorkspaceExplainSnapshot {
   anovaResult?: OneWayAnovaResponse | null;
   pairedResult?: PairedTTestResponse | null;
   oneSampleResult?: OneSampleTTestResponse | null;
+  correlationResult?: CorrelationMatrixResponse | null;
 }
 
 export interface AssembleExplainOptions {
@@ -220,6 +241,7 @@ export interface AssembleExplainOptions {
   revisionStep?: number;
   previousExplanation?: string | null;
   focusVariable?: string;
+  focusPair?: readonly [string, string];
 }
 
 const NORMALITY_ALPHA = 0.05;
@@ -263,11 +285,7 @@ function summarizeDescriptives(
   );
   const shapiroMin = shapiroPs.length > 0 ? Math.min(...shapiroPs) : null;
 
-  const optionsEnabled = (
-    Object.entries(res.analysis.options) as [string, boolean][]
-  )
-    .filter(([, enabled]) => enabled)
-    .map(([key]) => key);
+  const optionsEnabled = enabledOptions(res.analysis.options);
 
   return {
     analysis: {
@@ -293,11 +311,7 @@ function summarizeAnova(res: OneWayAnovaResponse): {
   diagnostics: ExplainDiagnosticsSummary;
   resultsSummary: ExplainResultsSummary;
 } {
-  const optionsEnabled = (
-    Object.entries(res.analysis.options) as [string, boolean][]
-  )
-    .filter(([, enabled]) => enabled)
-    .map(([key]) => key);
+  const optionsEnabled = enabledOptions(res.analysis.options);
 
   const fisherRow = res.anova_rows.find((row) => row.test_key === "fisher");
   const welchRow = res.anova_rows.find((row) => row.test_key === "welch");
@@ -345,11 +359,7 @@ function summarizePaired(res: PairedTTestResponse): {
   diagnostics: ExplainDiagnosticsSummary;
   resultsSummary: ExplainResultsSummary;
 } {
-  const optionsEnabled = (
-    Object.entries(res.analysis.options) as [string, boolean][]
-  )
-    .filter(([, enabled]) => enabled)
-    .map(([key]) => key);
+  const optionsEnabled = enabledOptions(res.analysis.options);
   const row = res.ttest_rows[0];
 
   return {
@@ -393,11 +403,7 @@ function summarizeOneSample(res: OneSampleTTestResponse): {
   diagnostics: ExplainDiagnosticsSummary;
   resultsSummary: ExplainResultsSummary;
 } {
-  const optionsEnabled = (
-    Object.entries(res.analysis.options) as [string, boolean][]
-  )
-    .filter(([, enabled]) => enabled)
-    .map(([key]) => key);
+  const optionsEnabled = enabledOptions(res.analysis.options);
   const row = res.ttest_rows[0];
   const desc = res.descriptives[0];
 
@@ -442,6 +448,49 @@ function summarizeOneSample(res: OneSampleTTestResponse): {
   };
 }
 
+function summarizeCorrelation(
+  res: CorrelationMatrixResponse,
+  targetId: string,
+  focusPair: readonly [string, string] | undefined,
+): { analysis: ExplainAnalysisSummary; resultsSummary: ExplainResultsSummary } {
+  const clickedMethod: CorrelationMethod | null = targetId.includes(".spearman")
+    ? "spearman"
+    : targetId.includes(".kendall")
+      ? "kendall"
+      : targetId.includes(".pearson") || targetId === "correlation.results.ci"
+        ? "pearson"
+        : res.heatmap_metric;
+  const pair = focusPair
+    ? res.pairs.find((p) => (p.var_x === focusPair[0] && p.var_y === focusPair[1]) || (p.var_x === focusPair[1] && p.var_y === focusPair[0]))
+    : undefined;
+  const metric = pair && clickedMethod ? pair[clickedMethod] : null;
+  const safeMetric = pair && pair.n >= MIN_NON_IDENTIFYING_GROUP_N ? metric : null;
+  return {
+    analysis: {
+      test_id: "correlation_matrix",
+      dependent_var: pair ? pair.var_x : res.analysis.variables.join(", "),
+      grouping_var: pair ? pair.var_y : "",
+      group_order: [...res.analysis.variables],
+      n_used: pair ? pair.n : res.diagnostics.max_pair_n,
+      n_missing: Math.max(0, res.analysis.n_total - (pair ? pair.n : res.diagnostics.min_pair_n)),
+      groups: [],
+      options_enabled: enabledOptions(res.analysis.options),
+    },
+    resultsSummary: {
+      corr_method: clickedMethod,
+      corr_estimate: safeMetric?.estimate ?? null,
+      corr_p: safeMetric?.p_value ?? null,
+      corr_ci_low: safeMetric?.ci_low ?? null,
+      corr_ci_high: safeMetric?.ci_high ?? null,
+      corr_pair_n: pair ? pair.n : null,
+      corr_pair_count: res.diagnostics.pair_count,
+      corr_sig_count: res.diagnostics.significant_pair_count,
+      corr_strongest_pair: res.diagnostics.strongest_pair,
+      corr_strongest_r: res.diagnostics.strongest_r,
+    },
+  };
+}
+
 /**
  * Assemble a strict, privacy-safe ExplainContextPayload from canonical store summaries.
  * NEVER reads previewRows or any raw per-observation dataset rows.
@@ -468,7 +517,8 @@ export function assembleExplainPayload(
         (snapshot.descriptivesResult ?? null) !== null ||
         (snapshot.anovaResult ?? null) !== null ||
         (snapshot.pairedResult ?? null) !== null ||
-        (snapshot.oneSampleResult ?? null) !== null;
+        (snapshot.oneSampleResult ?? null) !== null ||
+        (snapshot.correlationResult ?? null) !== null;
 
   const payload: ExplainContextPayload = {
     request_id: requestId,
@@ -533,6 +583,13 @@ export function assembleExplainPayload(
   }
 
   if (snapshot.activeAnalysis === "correlation_matrix") {
+    const corr = snapshot.correlationResult ?? null;
+    if (!datasetLoaded || !corr) {
+      return payload;
+    }
+    const summary = summarizeCorrelation(corr, target.id, opts.focusPair);
+    payload.analysis = summary.analysis;
+    payload.results_summary = summary.resultsSummary;
     return payload;
   }
 
@@ -540,14 +597,7 @@ export function assembleExplainPayload(
     return payload;
   }
 
-  const optionsEnabled = (
-    Object.entries(snapshot.options) as [
-      keyof IndependentTTestOptions,
-      boolean,
-    ][]
-  )
-    .filter(([, enabled]) => enabled)
-    .map(([key]) => key);
+  const optionsEnabled = enabledOptions(snapshot.options);
 
   const analysis: ExplainAnalysisSummary = {
     test_id: "independent_ttest",

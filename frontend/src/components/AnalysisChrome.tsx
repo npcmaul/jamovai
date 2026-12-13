@@ -1,4 +1,5 @@
 import { AlertTriangle, Code2 } from "lucide-react";
+import { useExplainStore } from "../store/explainStore";
 
 export function AnalysisErrorAlert({
   section,
@@ -37,11 +38,17 @@ export function SyntaxPreviewButton({
   isOpen: boolean;
   onToggle: () => void;
 }) {
+  const isActive = useExplainStore((s) => (s.activeTarget?.id === "syntax.preview" ? "true" : undefined));
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-expanded={isOpen}
+      data-explain-id="syntax.preview"
+      data-explain-kind="option_control"
+      data-explain-label="Syntax Preview"
+      data-explain-parent="Results Document"
+      data-explain-active={isActive}
       style={
         isOpen
           ? { backgroundColor: "var(--accent)", borderColor: "var(--accent)", color: "var(--accent-fg)" }

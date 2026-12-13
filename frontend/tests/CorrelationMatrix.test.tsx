@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import type { ExplainTransport } from "../src/api/explainSocket";
-import { fillForCorrelation } from "../src/components/CorrelationHeatmapSVG";
+import { fillForCorrelation, inkForCorrelation } from "../src/components/CorrelationHeatmapSVG";
 import { assembleExplainPayload } from "../src/explain/contextAssembler";
 import {
   setExplainTransportForTests,
@@ -420,7 +420,7 @@ describe("Correlation Matrix workspace slice (S3.5.b)", () => {
     expect(useWorkspaceStore.getState().correlationResult).toBeNull();
   });
 
-  it("never leaks stale independent_ttest summaries on Ctrl/Cmd+Click in S3.5.b", () => {
+  it("never leaks stale independent_ttest summaries and resolves correlation_matrix when loaded", () => {
     const staleTTestResult: IndependentTTestResponse = {
       analysis: {
         test_id: "independent_ttest",
@@ -478,7 +478,132 @@ describe("Correlation Matrix workspace slice (S3.5.b)", () => {
     fireEvent.click(within(screen.getByTestId("correlation-matrix-table")).getByText("-0.810***"), {
       ctrlKey: true,
     });
-    expect(payloads[0]?.analysis).toBeUndefined();
-    expect(payloads[0]?.results_summary).toBeUndefined();
+    expect(payloads[0]?.analysis?.test_id).toBe("correlation_matrix");
+    expect(payloads[0]?.results_summary?.student_t).toBeUndefined();
+  });
+
+  it("wires Click-to-Explain on table cells, heatmap tiles, options, syntax preview, and refinements", async () => {
+    const user = userEvent.setup();
+    render(<App initialEntered />);
+
+    const table = screen.getByTestId("correlation-matrix-table");
+    const rCell = within(table).getByText("-0.810***");
+    fireEvent.click(rCell, { ctrlKey: true });
+
+    expect(payloads).toHaveLength(1);
+    const p0 = payloads[0]!;
+    expect(p0.target.id).toBe("correlation.results.pearson");
+    expect(p0.analysis?.test_id).toBe("correlation_matrix");
+    expect(p0.analysis?.dependent_var).toBe("sleep_hours");
+    expect(p0.analysis?.grouping_var).toBe("study_hours");
+    expect(p0.results_summary?.corr_method).toBe("pearson");
+    expect(p0.results_summary?.corr_estimate).toBe(-0.81);
+    expect(p0.results_summary?.corr_pair_n).toBe(30);
+    expect(JSON.stringify(p0)).not.toContain("SECRET_CORR_SYNTAX");
+    expect(table.querySelectorAll('[data-explain-active="true"]')).toHaveLength(1);
+    expect(rCell).toHaveAttribute("data-explain-active", "true");
+
+    const spearmanPCell = within(table).getByText("0.017");
+    fireEvent.click(spearmanPCell, { ctrlKey: true });
+    expect(payloads[1]?.target.id).toBe("correlation.results.spearman.p");
+    expect(payloads[1]?.results_summary?.corr_method).toBe("spearman");
+    expect(payloads[1]?.results_summary?.corr_estimate).toBe(0.43);
+    expect(payloads[1]?.analysis?.dependent_var).toBe("exam_score");
+    expect(payloads[1]?.analysis?.grouping_var).toBe("sleep_hours");
+    expect(table.querySelectorAll('[data-explain-active="true"]')).toHaveLength(1);
+
+    act(() => {
+      useExplainStore.getState().refineExplanation("confused");
+      useExplainStore.getState().explainAgain("technical");
+    });
+    expect(payloads[2]?.analysis?.dependent_var).toBe("exam_score");
+    expect(payloads[2]?.analysis?.grouping_var).toBe("sleep_hours");
+    expect(payloads[2]?.results_summary?.corr_method).toBe("spearman");
+    expect(payloads[3]?.analysis?.dependent_var).toBe("exam_score");
+    expect(payloads[3]?.analysis?.grouping_var).toBe("sleep_hours");
+    expect(payloads[3]?.results_summary?.corr_method).toBe("spearman");
+
+    fireEvent.click(within(table).getByText("[-0.905, -0.635]"), { ctrlKey: true });
+    expect(payloads[4]?.target.id).toBe("correlation.results.ci");
+    expect(payloads[4]?.target.value).toBe("[-0.905, -0.635]");
+    expect(payloads[4]?.results_summary?.corr_ci_low).toBe(-0.905);
+    expect(payloads[4]?.results_summary?.corr_ci_high).toBe(-0.635);
+
+    const tile = screen.getByTestId("heatmap-cell-1-0");
+    fireEvent.click(tile, { ctrlKey: true });
+    expect(payloads[5]?.target.id).toBe("correlation.plot.cell");
+    expect(payloads[5]?.analysis?.dependent_var).toBe("sleep_hours");
+    expect(payloads[5]?.analysis?.grouping_var).toBe("study_hours");
+    expect(tile.closest("g")).toHaveAttribute("data-explain-active", "true");
+    expect(screen.getByTestId("correlation-heatmap")).not.toHaveAttribute("data-explain-active", "true");
+
+    fireEvent.click(within(screen.getByTestId("correlation-heatmap")).getByText("Correlation Heatmap (Pearson's r)"), {
+      ctrlKey: true,
+    });
+    expect(payloads[6]?.target.id).toBe("correlation.plot.heatmap");
+    expect(payloads[6]?.analysis?.grouping_var).toBe("");
+    expect(screen.getByTestId("correlation-heatmap")).toHaveAttribute("data-explain-active", "true");
+
+    const optionsPanel = screen.getByTestId("correlation-options");
+    const spearmanCheckbox = within(optionsPanel).getByRole("checkbox", { name: /Spearman's rho/i });
+    expect(spearmanCheckbox).toBeChecked();
+    await user.keyboard("{Control>}");
+    fireEvent.click(within(optionsPanel).getByText("Spearman's rho"), { ctrlKey: true });
+    expect(spearmanCheckbox).toBeChecked();
+    expect(payloads[7]?.target.id).toBe("correlation.option.spearman");
+    expect(payloads[7]?.analysis?.grouping_var).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: /Syntax Preview/i }), { ctrlKey: true });
+    expect(payloads[8]?.target.id).toBe("syntax.preview");
+    expect(payloads[8]?.analysis?.test_id).toBe("correlation_matrix");
+  });
+
+  it("suppresses singleton n < 2 pair values, pluralizes 0 vs 1 numeric copy, and switches heatmap ink by luminance", () => {
+    const singletonResult: CorrelationMatrixResponse = {
+      ...FULL_RESULT,
+      analysis: { ...FULL_RESULT.analysis, variables: ["study_hours", "sleep_hours"] },
+      pairs: [
+        {
+          var_x: "sleep_hours",
+          var_y: "study_hours",
+          n: 1,
+          pearson: makeMetric(0.5, 0.62, "", null, null),
+          spearman: null,
+          kendall: null,
+        },
+      ],
+    };
+    useWorkspaceStore.setState({
+      correlationVariables: ["study_hours", "sleep_hours"],
+      correlationResult: singletonResult,
+    });
+    render(<App initialEntered />);
+
+    const table = screen.getByTestId("correlation-matrix-table");
+    const singletonEstimateCell = within(table).getByText("0.500");
+    expect(singletonEstimateCell).not.toHaveAttribute("data-explain-value");
+    fireEvent.click(singletonEstimateCell, { ctrlKey: true });
+    expect(payloads[0]?.results_summary?.corr_estimate).toBeNull();
+    expect(payloads[0]?.results_summary?.corr_p).toBeNull();
+
+    const nCell = within(table).getByText("1");
+    expect(nCell).toHaveAttribute("data-explain-value", "1");
+
+    expect(inkForCorrelation(0.55)).toBe("#111827");
+    expect(inkForCorrelation(0.98)).toBe("#ffffff");
+    expect(inkForCorrelation(-0.55)).toBe("#111827");
+    expect(inkForCorrelation(-0.65)).toBe("#111827");
+    expect(inkForCorrelation(-0.7)).toBe("#ffffff");
+    expect(inkForCorrelation(null)).toBe("#111827");
+
+    act(() => {
+      useWorkspaceStore.setState({ columns: [HABITS_COLUMNS[0]!] });
+    });
+    expect(screen.getByText(/has 0 numeric variables\./)).toBeInTheDocument();
+
+    act(() => {
+      useWorkspaceStore.setState({ columns: SINGLE_NUMERIC_COLUMNS });
+    });
+    expect(screen.getByText(/has 1 numeric variable\./)).toBeInTheDocument();
   });
 });

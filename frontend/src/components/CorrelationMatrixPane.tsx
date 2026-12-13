@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import {
   formatVariableDisplay,
@@ -17,9 +18,44 @@ const METHODS: { key: CorrelationMethod; label: string }[] = [
   { key: "kendall", label: "Kendall's tau-b" },
 ];
 
+const METHOD_LABEL = Object.fromEntries(METHODS.map((m) => [m.key, m.label])) as Record<
+  CorrelationMethod,
+  string
+>;
+
 type SubRow =
   | { kind: "estimate" | "p_value" | "ci"; method: CorrelationMethod; label: string }
   | { kind: "n"; method: null; label: "N" };
+
+function explainCellAttrs(
+  pair: CorrelationPair | undefined,
+  sub: SubRow,
+  rowLabel: string,
+  colLabel: string,
+  renderedText: string,
+): { id: string; label: string; value: string | undefined } {
+  const vs = `for ${rowLabel} and ${colLabel}`;
+  if (sub.kind === "n") {
+    return { id: "correlation.results.n", label: `N ${vs}`, value: pair ? String(pair.n) : undefined };
+  }
+  const metric = pair && pair.n >= 2 ? pair[sub.method] : null;
+  if (sub.kind === "estimate") {
+    return {
+      id: `correlation.results.${sub.method}`,
+      label: `${sub.label} ${vs}`,
+      value: metric?.estimate !== null && metric?.estimate !== undefined ? String(metric.estimate) : undefined,
+    };
+  }
+  if (sub.kind === "p_value") {
+    return {
+      id: `correlation.results.${sub.method}.p`,
+      label: `${METHOD_LABEL[sub.method]} p-value ${vs}`,
+      value: metric?.p_value !== null && metric?.p_value !== undefined ? String(metric.p_value) : undefined,
+    };
+  }
+  const hasCi = metric?.ci_low !== null && metric?.ci_high !== null && metric?.ci_low !== undefined && metric?.ci_high !== undefined;
+  return { id: "correlation.results.ci", label: `95% CI ${vs}`, value: hasCi ? renderedText : undefined };
+}
 
 function renderPairValue(
   pair: CorrelationPair | undefined,
@@ -50,7 +86,11 @@ export function CorrelationMatrixPane() {
   const isRunning = useWorkspaceStore((s) => s.isCorrelationRunning);
   const error = useWorkspaceStore((s) => s.correlationError);
   const selectDataset = useWorkspaceStore((s) => s.selectDataset);
+  const activeTarget = useExplainStore((s) => s.activeTarget);
   const [isSyntaxOpen, setIsSyntaxOpen] = useState(false);
+
+  const isActive = (id: string, label: string) =>
+    activeTarget?.id === id && activeTarget?.label === label ? "true" : undefined;
 
   const numericColumns = columns.filter(isNumericOutcomeColumn);
   const hasStudyHabits = datasets.some((d) => d.id === "study_habits");
@@ -78,7 +118,8 @@ export function CorrelationMatrixPane() {
         </p>
         <h2 className="text-base font-semibold">At least 2 numeric variables required</h2>
         <p style={{ color: "var(--ink-muted)" }} className="mx-auto max-w-md text-xs">
-          The active dataset has {numericColumns.length} numeric variable. Select or upload a
+          The active dataset has {numericColumns.length} numeric{" "}
+          {numericColumns.length === 1 ? "variable" : "variables"}. Select or upload a
           multi-numeric dataset to compute pairwise correlations.
         </p>
         {hasStudyHabits && (
@@ -190,10 +231,16 @@ export function CorrelationMatrixPane() {
                         {vars.map((colVar, colIdx) => {
                           if (colIdx > rowIdx) return <td key={colVar} style={rowBorder} />;
                           if (colIdx === rowIdx) return <td key={colVar} style={rowBorder}>{subIdx === 0 ? "-" : ""}</td>;
-                          const cell = renderPairValue(pairMap.get(`${rowVar}\0${colVar}`), sub, opts.flag_significant);
+                          const pair = pairMap.get(`${rowVar}\0${colVar}`);
+                          const cell = renderPairValue(pair, sub, opts.flag_significant);
+                          const ex = explainCellAttrs(pair, sub, labels[rowIdx]!, labels[colIdx]!, cell.text);
                           return (
                             <td
                               key={colVar}
+                              data-explain-id={ex.id} data-explain-kind="table_cell"
+                              data-explain-label={ex.label} data-explain-parent="Correlation Matrix Table"
+                              data-explain-var-x={rowVar} data-explain-var-y={colVar}
+                              data-explain-value={ex.value} data-explain-active={isActive(ex.id, ex.label)}
                               style={cell.highlight ? { color: "var(--ok-ink)", ...rowBorder } : rowBorder}
                               className={cell.highlight ? "font-semibold" : undefined}
                             >

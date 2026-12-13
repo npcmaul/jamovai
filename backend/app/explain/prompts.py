@@ -64,6 +64,16 @@ ONE_SAMPLE_RULE = (
     "present. When normality_violated is true, note that the values depart from a bell shape."
 )
 
+CORRELATION_RULE = (
+    "CORRELATION MATRIX CONTEXT: The clicked element belongs to a pairwise correlation matrix "
+    "(Pearson's r, Spearman's rho, or Kendall's tau-b) across numeric columns. Never mention "
+    "t-tests, ANOVA, Welch's F, Levene's test, Cohen's d, or group means. Read live aggregate "
+    "numbers from results_summary (corr_method, corr_estimate, corr_p, corr_ci_low, corr_ci_high, "
+    "corr_pair_n, corr_pair_count, corr_sig_count, corr_strongest_pair, corr_strongest_r), "
+    "analysis.dependent_var/grouping_var (pair variables when set), and target.value when present. "
+    "Remind the learner that correlation does not prove causation."
+)
+
 
 def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     """Build compact (system_prompt, user_prompt) using ONLY structured summary stats."""
@@ -77,6 +87,9 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     is_paired = payload.analysis is not None and payload.analysis.test_id == "paired_ttest"
     is_one_sample = (
         payload.analysis is not None and payload.analysis.test_id == "one_sample_ttest"
+    )
+    is_correlation = (
+        payload.analysis is not None and payload.analysis.test_id == "correlation_matrix"
     )
 
     is_simplifying = (
@@ -106,6 +119,8 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         directives.append(PAIRED_RULE)
     elif is_one_sample:
         directives.append(ONE_SAMPLE_RULE)
+    elif is_correlation:
+        directives.append(CORRELATION_RULE)
     elif is_anova:
         directives.append(ANOVA_RULE)
         if is_eli5:
@@ -195,6 +210,14 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             "mean minus the test value, the one-sample degrees of freedom (n minus 1), the "
             "standard error of the mean, the t ratio, the 95 percent confidence interval, "
             "and Cohen's d."
+        )
+    elif payload.refinement_direction == "technical" and is_correlation:
+        directives.append(
+            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
+            "Step up in technical precision beyond previous_explanation. Explain pairwise complete "
+            "deletion, Pearson linear association versus Spearman/Kendall monotonic rank "
+            "association, Fisher-z 95% CI requirements (n >= 4 and |r| < 1), and correlation "
+            "versus causation using the JSON."
         )
     elif payload.refinement_direction == "technical" and is_anova:
         directives.append(
@@ -319,7 +342,11 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
                 "that the scores depart from a bell shape and suggest a Kruskal-Wallis check as "
                 "a shape-free alternative."
             )
-    elif payload.diagnostics is not None and payload.diagnostics.normality_violated is True:
+    elif (
+        payload.diagnostics is not None
+        and payload.diagnostics.normality_violated is True
+        and not is_correlation
+    ):
         if is_eli5:
             directives.append(
                 "ACTIVE SHAPE ALERT (ELI5): The scores pile up lopsidedly on one side instead of "

@@ -5,6 +5,7 @@ import {
   assembleExplainPayload,
   createExplainRequestId,
   createSpeakRequestId,
+  readFocusPair,
 } from "../explain/contextAssembler";
 import type { AnalysisId } from "../types/api";
 import type {
@@ -162,9 +163,11 @@ function buildFollowUpPayload(
         ? "paired_ttest"
         : state.activeTarget.id.startsWith("one_sample.")
           ? "one_sample_ttest"
-          : state.activeTarget.id.startsWith("ttest.")
-            ? "independent_ttest"
-            : wsState.activeAnalysis;
+          : state.activeTarget.id.startsWith("correlation.")
+            ? "correlation_matrix"
+            : state.activeTarget.id.startsWith("ttest.")
+              ? "independent_ttest"
+              : wsState.activeAnalysis;
   const focusVariable =
     state.anchorElement
       ?.closest("[data-explain-variable]")
@@ -172,6 +175,12 @@ function buildFollowUpPayload(
       ?.trim() ||
     (state.lastPayload?.analysis?.test_id === "descriptives"
       ? state.lastPayload.analysis.dependent_var
+      : undefined);
+  const focusPair: readonly [string, string] | undefined =
+    readFocusPair(state.anchorElement) ??
+    (state.lastPayload?.analysis?.test_id === "correlation_matrix" &&
+    state.lastPayload.analysis.grouping_var
+      ? [state.lastPayload.analysis.dependent_var, state.lastPayload.analysis.grouping_var]
       : undefined);
 
   return assembleExplainPayload(
@@ -185,6 +194,7 @@ function buildFollowUpPayload(
       anovaResult: wsState.anovaResult,
       pairedResult: wsState.pairedResult,
       oneSampleResult: wsState.oneSampleResult,
+      correlationResult: wsState.correlationResult,
     },
     {
       requestId: nextReqId,
@@ -196,6 +206,7 @@ function buildFollowUpPayload(
       revisionStep: step,
       previousExplanation: state.streamText.trim() || null,
       focusVariable,
+      focusPair,
     },
   );
 }

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 import sys
 import warnings
@@ -12,9 +14,13 @@ from scipy import stats as scipy_stats
 
 from app.config import DATA_DIR, SettingsStore
 from app.explain.cache import StaticConceptCache
+from app.explain.correlation_fallback import _CONCEPTS, _resolve_key
+from app.explain.fallback import build_context_aware_fallback
+from app.explain.prompts import build_explain_prompts
 from app.main import create_app
 from app.schemas.correlation import CorrelationMatrixOptions, CorrelationMatrixRequest
 from app.schemas.dataset import VariableUpdateRequest
+from app.schemas.explain import ExplainContextPayload, ExplainDiagnosticsSummary
 from app.stats.datasets import DatasetRegistry, parse_csv_bytes
 from app.stats.engine import SciPyStatsEngine
 
@@ -385,3 +391,347 @@ def test_correlation_validation_endpoint_and_syntax_subprocess(tmp_path: Path) -
         timeout=20,
     )
     assert "Pearson's r=" in renamed_proc.stdout
+
+
+_P_LBL = "for exam_score and sleep_hours"
+CORRELATION_TARGETS = [
+    ("correlation.option.pearson", "option_control", "Pearson's r", True, False),
+    ("correlation.option.spearman", "option_control", "Spearman's rho", True, False),
+    ("correlation.option.kendall", "option_control", "Kendall's tau-b", True, False),
+    (
+        "correlation.option.report_significance",
+        "option_control",
+        "Report significance",
+        True,
+        False,
+    ),
+    (
+        "correlation.option.flag_significant",
+        "option_control",
+        "Flag significant correlations",
+        True,
+        False,
+    ),
+    ("correlation.option.report_n", "option_control", "N", True, False),
+    ("correlation.option.ci", "option_control", "Confidence intervals (95%)", True, False),
+    ("correlation.option.heatmap", "option_control", "Correlation heatmap", True, False),
+    ("correlation.results.pearson", "table_cell", f"Pearson's r {_P_LBL}", 0.45, True),
+    ("correlation.results.spearman", "table_cell", f"Spearman's rho {_P_LBL}", 0.43, True),
+    ("correlation.results.kendall", "table_cell", f"Kendall's tau-b {_P_LBL}", 0.31, True),
+    ("correlation.results.pearson.p", "table_cell", f"Pearson's r p-value {_P_LBL}", 0.012, True),
+    (
+        "correlation.results.spearman.p",
+        "table_cell",
+        f"Spearman's rho p-value {_P_LBL}",
+        0.017,
+        True,
+    ),
+    (
+        "correlation.results.kendall.p",
+        "table_cell",
+        f"Kendall's tau-b p-value {_P_LBL}",
+        0.02,
+        True,
+    ),
+    ("correlation.results.ci", "table_cell", f"95% CI {_P_LBL}", "[0.110, 0.700]", True),
+    ("correlation.results.n", "table_cell", f"N {_P_LBL}", 30, True),
+    (
+        "correlation.plot.heatmap",
+        "plot_region",
+        "Correlation Heatmap (Pearson's r)",
+        "pearson",
+        False,
+    ),
+    ("correlation.plot.cell", "plot_region", f"Heatmap cell {_P_LBL}", 0.45, True),
+]
+
+FORBIDDEN_CORR_ELI5 = [
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        r"\bsd\b", r"\bdf\b", r"n equals", r"p equals", r"p\s*<", r"p-value", r"t-test",
+        r"student's", r"welch's", r"levene", r"shapiro", r"cohen", r"variance",
+        r"standard deviation", r"degrees of freedom", r"distribution", r"statistically significant",
+        r"anova", r"\bf-test", r"median", r"quartile", r"whisker", r"boxplot", r"pooled",
+        r"residual", r"heteroscedasticity", r"homoscedasticity", r"type i error", r"satterthwaite",
+        r"confidence interval", r"pearson", r"spearman", r"kendall", r"tau-b", r"\brho\b",
+        r"fisher", r"monotonic", r"covariance",
+    )
+]
+
+
+def _corr_payload(
+    target_id: str,
+    kind: str,
+    label: str,
+    value: object,
+    paired: bool,
+    **overrides: object,
+) -> ExplainContextPayload:
+    method = (
+        "spearman"
+        if ".spearman" in target_id
+        else ("kendall" if ".kendall" in target_id else "pearson")
+    )
+    vars_list = ["study_hours", "sleep_hours", "practice_score", "exam_score"]
+    return ExplainContextPayload.model_validate({
+        "request_id": "corr-1",
+        "mode": "spoken_concise",
+        "user_level": "beginner",
+        "dataset_loaded": True,
+        "analysis": {
+            "test_id": "correlation_matrix",
+            "dependent_var": "exam_score" if paired else ", ".join(vars_list),
+            "grouping_var": "sleep_hours" if paired else "",
+            "group_order": vars_list,
+            "n_used": 30,
+            "n_missing": 0,
+            "groups": [],
+            "options_enabled": [
+                "pearson", "spearman", "kendall", "report_significance",
+                "flag_significant", "report_n", "ci", "heatmap",
+            ],
+        },
+        "results_summary": {
+            "corr_method": method,
+            "corr_estimate": (
+                0.43 if method == "spearman" else (0.31 if method == "kendall" else 0.45)
+            ),
+            "corr_p": 0.017 if method == "spearman" else (0.02 if method == "kendall" else 0.012),
+            "corr_ci_low": None if method != "pearson" else 0.11,
+            "corr_ci_high": None if method != "pearson" else 0.70,
+            "corr_pair_n": 30 if paired else None,
+            "corr_pair_count": 6,
+            "corr_sig_count": 4,
+            "corr_strongest_pair": "exam_score vs practice_score",
+            "corr_strongest_r": 0.9802,
+        },
+        "target": {
+            "id": target_id,
+            "kind": kind,
+            "label": label,
+            "value": value,
+            "parent_component": "Correlation Matrix",
+        },
+        **overrides,
+    })
+
+
+def test_correlation_explain_targets_eli5_depths_and_privacy() -> None:
+    base_opt = _corr_payload(
+        "correlation.option.pearson", "option_control", "Pearson's r", True, False
+    )
+    with pytest.raises(ValidationError):
+        ExplainContextPayload.model_validate({**base_opt.model_dump(), "raw_rows": [[1, 2]]})
+
+    seen_eli5: set[str] = set()
+    shapes = [
+        ("eli5", "confused", "simpler", 2),
+        ("plain", "partial", "simpler", 1),
+        ("bridge", "partial", "none", 0),
+        ("standard", "initial", "none", 0),
+        ("technical", "understand", "technical", 1),
+    ]
+    for target_id, kind, label, value, paired in CORRELATION_TARGETS:
+        key = _resolve_key(target_id)
+        assert key is not None and key in _CONCEPTS, target_id
+        texts: dict[str, str] = {}
+        for name, tier, direction, step in shapes:
+            payload = _corr_payload(
+                target_id, kind, label, value, paired,
+                comprehension_tier=tier, refinement_direction=direction, revision_step=step,
+            )
+            txt = build_context_aware_fallback(payload)
+            assert txt
+            for bad in ("t-test", "Levene", "ANOVA", "Cohen's d"):
+                assert bad.lower() not in txt.lower(), (target_id, name, txt)
+            texts[name] = txt
+        assert len(set(texts.values())) == 5, (target_id, texts)
+
+        for step in (0, 1):
+            eli5 = build_context_aware_fallback(
+                _corr_payload(
+                    target_id, kind, label, value, paired,
+                    comprehension_tier="confused",
+                    refinement_direction="simpler",
+                    revision_step=step,
+                )
+            )
+            assert len(eli5.split()) <= 45, (target_id, step, eli5)
+            for pattern in FORBIDDEN_CORR_ELI5:
+                assert pattern.search(eli5) is None, (target_id, pattern.pattern, eli5)
+            seen_eli5.add(eli5)
+    assert len(seen_eli5) >= 16
+
+    p_text = build_context_aware_fallback(
+        _corr_payload("correlation.results.pearson.p", "table_cell", f"p {_P_LBL}", 0.012, True)
+    )
+    assert "exam_score" in p_text and "sleep_hours" in p_text
+    assert "0.450" in p_text and "30" in p_text
+
+    ci_payload = _corr_payload(
+        "correlation.results.ci", "table_cell", f"95% CI {_P_LBL}", "[0.110, 0.700]", True
+    )
+    for tier, direction, step in (("initial", "none", 0), ("understand", "technical", 1)):
+        ci_txt = build_context_aware_fallback(
+            ci_payload.model_copy(
+                update={
+                    "comprehension_tier": tier,
+                    "refinement_direction": direction,
+                    "revision_step": step,
+                }
+            )
+        )
+        assert "0.110" in ci_txt and "0.700" in ci_txt
+
+    na_payload = _corr_payload(
+        "correlation.results.pearson", "table_cell", f"r {_P_LBL}", None, True
+    )
+    assert na_payload.results_summary is not None
+    na_payload = na_payload.model_copy(
+        update={
+            "results_summary": na_payload.results_summary.model_copy(
+                update={
+                    "corr_estimate": None,
+                    "corr_p": None,
+                    "corr_ci_low": None,
+                    "corr_ci_high": None,
+                }
+            )
+        }
+    )
+    na_txt = build_context_aware_fallback(na_payload)
+    assert "None" not in na_txt and "not available" in na_txt
+
+    zero_payload = na_payload.model_copy(
+        update={
+            "results_summary": na_payload.results_summary.model_copy(
+                update={"corr_estimate": -0.0, "corr_p": 0.99}
+            )
+        }
+    )
+    assert "0.000" in build_context_aware_fallback(zero_payload)
+
+    pos_tile = build_context_aware_fallback(
+        _corr_payload("correlation.plot.cell", "plot_region", f"Tile {_P_LBL}", 0.45, True)
+    )
+    neg_tile_payload = _corr_payload(
+        "correlation.plot.cell", "plot_region", "Tile sleep_hours and study_hours", -0.81, True
+    )
+    assert neg_tile_payload.results_summary is not None
+    neg_tile = build_context_aware_fallback(
+        neg_tile_payload.model_copy(
+            update={
+                "results_summary": neg_tile_payload.results_summary.model_copy(
+                    update={"corr_estimate": -0.81}
+                )
+            }
+        )
+    )
+    na_tile = build_context_aware_fallback(
+        na_payload.model_copy(
+            update={
+                "target": na_payload.target.model_copy(
+                    update={"id": "correlation.plot.cell", "kind": "plot_region"}
+                )
+            }
+        )
+    )
+    assert "Cerulean" in pos_tile and "Deep Indigo" in neg_tile and "gray NA" in na_tile
+
+    opt_txt = build_context_aware_fallback(
+        _corr_payload(
+            "correlation.option.spearman", "option_control", "Spearman's rho", True, False
+        )
+    )
+    assert "4 variables" in opt_txt and "6 pairs" in opt_txt and "0.980" in opt_txt
+
+    tech_prompt, user_prompt = build_explain_prompts(
+        ci_payload.model_copy(
+            update={
+                "comprehension_tier": "understand",
+                "refinement_direction": "technical",
+                "revision_step": 1,
+                "diagnostics": ExplainDiagnosticsSummary(
+                    shapiro_p_min=0.01, normality_violated=True
+                ),
+            }
+        )
+    )
+    assert "CORRELATION MATRIX CONTEXT" in tech_prompt
+    assert "pairwise complete deletion" in tech_prompt.lower()
+    assert "Mann-Whitney" not in tech_prompt and "Welch-Satterthwaite" not in tech_prompt
+    assert "raw_rows" not in json.dumps(ci_payload.model_dump()) and "corr_ci_high" in user_prompt
+
+
+def test_syntax_explain_fallback_branches_across_all_six_analyses() -> None:
+    cases = [
+        ("independent_ttest", "score", "group", [], "Independent Samples t-test"),
+        ("descriptives", "score", "group", [], "Descriptives summary"),
+        ("one_way_anova", "score", "group", [], "One-Way ANOVA"),
+        ("paired_ttest", "before", "after", [], "Paired Samples t-test"),
+        ("one_sample_ttest", "score", "", [], "One-Sample t-test"),
+        (
+            "correlation_matrix",
+            "study_hours, exam_score",
+            "",
+            ["study_hours", "exam_score"],
+            "Correlation Matrix",
+        ),
+    ]
+    shapes = [("partial", "none", 0), ("initial", "none", 0), ("understand", "technical", 1)]
+    for test_id, dep, grp, order, expected_title in cases:
+        for target_id in ("syntax.code", "syntax.preview"):
+            for tier, direction, step in shapes:
+                payload = ExplainContextPayload.model_validate({
+                    "request_id": f"syn-{test_id}",
+                    "mode": "spoken_concise",
+                    "user_level": "beginner",
+                    "comprehension_tier": tier,
+                    "refinement_direction": direction,
+                    "revision_step": step,
+                    "dataset_loaded": True,
+                    "analysis": {
+                        "test_id": test_id,
+                        "dependent_var": dep,
+                        "grouping_var": grp,
+                        "group_order": order,
+                        "n_used": 30,
+                        "n_missing": 0,
+                        "groups": [],
+                        "options_enabled": ["pearson"],
+                    },
+                    "target": {
+                        "id": target_id,
+                        "kind": "option_control",
+                        "label": "Syntax Preview",
+                        "parent_component": "Results Document",
+                    },
+                })
+                txt = build_context_aware_fallback(payload)
+                assert "by  using" not in txt, (test_id, txt)
+                if test_id != "independent_ttest":
+                    assert "Independent Samples t-test" not in txt, (test_id, txt)
+                if tier != "partial":
+                    assert expected_title in txt, (test_id, tier, txt)
+
+
+def test_correlation_ws_explain_end_to_end(tmp_path: Path) -> None:
+    app = create_app(
+        settings_store=SettingsStore(path=tmp_path / "settings.json"),
+        concept_cache=StaticConceptCache(path=tmp_path / "cache.db"),
+    )
+    client = TestClient(app)
+    for target_id, kind, label, value in (
+        ("correlation.results.pearson", "table_cell", f"Pearson's r {_P_LBL}", 0.45),
+        ("correlation.plot.cell", "plot_region", f"Heatmap cell {_P_LBL}", 0.45),
+    ):
+        payload = _corr_payload(target_id, kind, label, value, True, request_id=f"ws-{target_id}")
+        with client.websocket_connect("/ws/explain") as ws:
+            ws.send_json({"type": "explain_request", "payload": payload.model_dump(mode="json")})
+            while True:
+                ev = ws.receive_json()
+                if ev["type"] == "done":
+                    assert ev["source"] == "local_context_fallback"
+                    assert "exam_score" in ev["full_text"] and "sleep_hours" in ev["full_text"]
+                    break
+                assert ev["type"] != "error" or ev["code"] == "llm_not_configured"

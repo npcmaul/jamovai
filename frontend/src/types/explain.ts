@@ -35,7 +35,8 @@ export interface ExplainAnalysisSummary {
     | "descriptives"
     | "one_way_anova"
     | "paired_ttest"
-    | "one_sample_ttest";
+    | "one_sample_ttest"
+    | "correlation_matrix";
   dependent_var: string;
   grouping_var: string;
   group_order: string[];
@@ -87,6 +88,16 @@ export interface ExplainResultsSummary {
   one_sample_ci_high?: number | null;
   one_sample_d?: number | null;
   one_sample_test_value?: number | null;
+  corr_method?: "pearson" | "spearman" | "kendall" | null;
+  corr_estimate?: number | null;
+  corr_p?: number | null;
+  corr_ci_low?: number | null;
+  corr_ci_high?: number | null;
+  corr_pair_n?: number | null;
+  corr_pair_count?: number | null;
+  corr_sig_count?: number | null;
+  corr_strongest_pair?: string | null;
+  corr_strongest_r?: number | null;
 }
 
 export interface ExplainContextPayload {

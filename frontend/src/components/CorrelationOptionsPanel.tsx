@@ -11,27 +11,29 @@ interface CheckboxSpec {
   key: keyof CorrelationMatrixOptions;
   label: string;
   hint: string;
+  explainId: string;
 }
 
 const COEFFICIENT_CHECKBOXES: CheckboxSpec[] = [
-  { key: "pearson", label: "Pearson's r", hint: "Linear association" },
-  { key: "spearman", label: "Spearman's rho", hint: "Rank-order monotonic" },
-  { key: "kendall", label: "Kendall's tau-b", hint: "Rank concordance with ties" },
+  { key: "pearson", label: "Pearson's r", hint: "Linear association", explainId: "correlation.option.pearson" },
+  { key: "spearman", label: "Spearman's rho", hint: "Rank-order monotonic", explainId: "correlation.option.spearman" },
+  { key: "kendall", label: "Kendall's tau-b", hint: "Rank concordance with ties", explainId: "correlation.option.kendall" },
 ];
 
 const ADDITIONAL_CHECKBOXES: CheckboxSpec[] = [
-  { key: "report_significance", label: "Report significance", hint: "Two-sided p-value per pair" },
+  { key: "report_significance", label: "Report significance", hint: "Two-sided p-value per pair", explainId: "correlation.option.report_significance" },
   {
     key: "flag_significant",
     label: "Flag significant correlations",
     hint: "* p < .05, ** p < .01, *** p < .001",
+    explainId: "correlation.option.flag_significant",
   },
-  { key: "report_n", label: "N", hint: "Pairwise complete count" },
-  { key: "ci", label: "Confidence intervals (95%)", hint: "Fisher-z interval for Pearson's r" },
+  { key: "report_n", label: "N", hint: "Pairwise complete count", explainId: "correlation.option.report_n" },
+  { key: "ci", label: "Confidence intervals (95%)", hint: "Fisher-z interval for Pearson's r", explainId: "correlation.option.ci" },
 ];
 
 const PLOT_CHECKBOXES: CheckboxSpec[] = [
-  { key: "heatmap", label: "Correlation heatmap", hint: "Lower-triangle Citrus color matrix" },
+  { key: "heatmap", label: "Correlation heatmap", hint: "Lower-triangle Citrus color matrix", explainId: "correlation.option.heatmap" },
 ];
 
 export function CorrelationOptionsPanel() {
