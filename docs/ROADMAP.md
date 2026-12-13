@@ -15,7 +15,7 @@ Milestone 1 (`S1.1`-`S1.8`) and Milestone 2 (`S2.1`-`S2.3`) are verified on `mai
 | `S3.2` | ANOVA -> One-Way (Fisher/Welch, post-hoc, explain) | `S3.1` | 1-unit slice | `PASS` |
 | `S3.3` | T-Tests -> Paired Samples (paired t, d_z, explain) | `S3.2` | 1-unit slice | `PASS` |
 | `S3.4` | T-Tests -> One Sample (pre-400-LoC WIP unit) | `S3.3` | 1-unit slice | `PASS` |
-| `S3.5.a` | Regression -> Correlation Matrix backend, syntax & `study_habits.csv` | `S3.4` | `<= 400` LoC | `BUILDING` |
+| `S3.5.a` | Regression -> Correlation Matrix backend, syntax & `study_habits.csv` | `S3.4` | `<= 400` LoC | `PASS` |
 | `S3.5.b` | Regression -> Correlation Matrix UI, heatmap & Click-to-Explain | `S3.5.a` | `<= 400` LoC | `TODO` |
 | `S3.6` | Frequencies -> Chi-Square (`.a` backend, `.b` UI) | `S3.5.b` | `<= 400` LoC/part | `TODO` |
 

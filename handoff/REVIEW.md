@@ -1,53 +1,44 @@
-# Adversarial re-review - Milestone 3 Slice 3.4 (T-Tests -> One Sample)
+# Adversarial review - Milestone 3 Slice 3.5.a (Regression -> Correlation Matrix Backend)
 
 Verdict: **PASS** (no blocking findings)
 
-Audited `HEAD`: `2c8499b4d3a9ce7f0d1570416a73bbf0fb27615c` (`feat/one-sample-ttest`).
-Previous reviewed `HEAD`: `8d2b236192b46e043aba5ef952312a06e5a138a2` (`NEEDS_FIX`, 1 blocking finding).
-Base: `8ed6438` (`7a8f12a` + roadmap/PR template commit).
+Audited `HEAD`: `d8ff93cd513c45e3995566a5a4517b0d31f4144d` (`feat/correlation-matrix-backend`).
+Base: `f81bb9b` (`feat/one-sample-ttest`).
 Reviewer: `@interrogator` (fresh-context cross-family audit).
-Fix diff: `7` files, `+156 / -10`.
-Top Finding Fixed: Constant decimal samples (`[0.1, 0.1, 0.1]`) now detect zero spread via `float(np.ptp(values)) == 0.0` in `compute_sample_moments` and generated syntax instead of leaking float64 rounding dust into fabricated `t`/`p`/`Cohen's d` results.
+Scope & LoC: `11` files (`+823 / -13`); net production logic in `backend/app/` is `389` LoC (`+396 / -7`), within the `<= 400` LoC budget; zero `.github/workflows/` edits.
+Top Finding Fixed: None (first-pass `PASS`; verified `0` blocking findings across SciPy triad parity, constant-decimal `np.ptp` guards, option decouplings, syntax subprocess parity, built-in dataset safety, and strict `extra="forbid"` schemas).
 
 No production code was edited by this review; only `handoff/REVIEW.md`, `docs/ROADMAP.md`, and `docs/FEATURE_MAP.md` were updated.
 
-## Verification artifacts (independently re-run against this `HEAD`)
+## Verification artifacts (independently re-run sequentially against this `HEAD`)
 
 | Gate | Command | Result |
 |---|---|---|
 | Backend lint | `cd backend && .venv/bin/ruff check app tests` | `PASS` (`All checks passed!`) |
-| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`252 passed, 1 warning in 18.37s`; only pre-existing Starlette/`httpx2` deprecation, zero `ResourceWarning`) |
+| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`256 passed, 1 warning in 20.59s`; only pre-existing Starlette/`httpx2` deprecation, zero `ResourceWarning`) |
 | Frontend types | `cd frontend && npx tsc --noEmit` | `PASS` (exit `0`) |
-| Frontend tests | `cd frontend && npx vitest run` | `PASS` (`17` files, `72` tests; `OneSampleTTest.test.tsx` `6/6`) |
-| Frontend build | `cd frontend && npm run build` | `PASS` (`index-BIufUeEI.js 486.36 kB`, gzip `133.04 kB`; CSS `34.56 kB`) |
+| Frontend tests | `cd frontend && npx vitest run` | `PASS` (`17` files, `72` tests) |
 | Hygiene | `bash /home/maul/Projects/github/npcmaul/agent-stack/scripts/verify-hygiene.sh --base origin/main --json /home/maul/Projects/github/jamovai` | `PASS` (`failures: 0`: whitespace, sensitive files, anti-cheating, suppressions, raw secrets all clean) |
-| Comment/suppression diff scan | `git diff 8d2b236..HEAD` | `PASS` (`0` added code comments, `0` docstrings, `0` suppressions) |
-| Live backend smoke (isolated port `8015`, stopped on exit) | `GET /api/health`, `POST /api/analyze/one-sample-ttest` (`study_scores`, constant decimal `0.1 == 0.1` and `0.1 != 0.2`), generated syntax subprocess, `WS /ws/explain` | `PASS`: `study_scores` (`n=48`, `df=47`, `t=2.6419`, `p=0.01116`, `d=0.3813`, `shapiro_p=0.02772`, `0.96 ms`); `0.1 == 0.1` (`200`, `t=0.0`, `p=1.0`, `ci=[0.1, 0.1]`, `d=None`, `variable_sd=0.0`, syntax parity verified); `0.1 != 0.2` (`422`); `WS` ELI5 (`39` words) |
+| Comment/suppression audit | `comment-sicko` subagent across all 8 changed code/test files | `PASS` (`0` added code comments, `0` docstrings, `0` lint/type suppressions, `0` workarounds) |
+| Adversarial edge probes | Direct engine + `-W error` subprocess syntax across 17 cases + 15 sub-1.0 float64 collinear CI cases | `PASS` (collinear decimals `0.1`/`0.3`/`-0.3`/`1.1`, ties, `n=3` CI suppression, `-0.0` constant, zero correlation, `1e-200`/`1e200`, all-off, sparse `n=0` syntax short-circuit, special quotes/braces in column names, `15`-variable `105`-pair matrix all clean) |
+| Live backend smoke (isolated port `8015`, stopped & verified closed on exit) | `GET /api/health`, `GET /api/datasets`, `POST /api/analyze/correlation-matrix`, `POST /api/datasets/upload`, subprocess `-W error` syntax | `PASS`: `datasets=[study_scores(48), study_habits(30)]`; `study_habits` 4-var triad `200` (`6` pairs, `heatmap=pearson`, `strongest=exam_score vs practice_score (0.9802)`, `sig=3/6`, `6.806 ms`, `24`-line syntax clean); Spearman decoupled `200` (`0.9141 ***`, `p_value=None`, `heatmap=spearman`, Pearson-CI note); Kendall-only `200` (`0.7563`, `heatmap=kendall`); all-off `200`; uploaded `const_corr.csv` (`0.1` constant) `200` (`estimate=None`, constant note, syntax `NA` clean); error paths `all_sparse=422`, `categorical=422`, `duplicate=422`, `one_var=422`, `unknown_ds=404`, `extra_field=422` |
 
-## Prior blocking finding: fixed at root cause
+## Checklist audit summary
 
-### 1. Constant decimal columns bypass zero-variance guard - FIXED
+- **SciPy parity:** `backend/app/stats/correlation.py` matches `scipy.stats.pearsonr` (plus `confidence_interval(0.95)` clamped to `[-1.0, 1.0]`), `scipy.stats.spearmanr`, and `scipy.stats.kendalltau(..., variant="b")` in Jamovi lower-triangle order with `*`/`**`/`***` thresholds and primary-metric `diagnostics`.
+- **Constant decimal & sparse edge handling:** Both `correlation.py` and `generate_correlation_syntax` check `n < 3 or float(np.ptp(...)) == 0.0` before calling SciPy, avoiding `ConstantInputWarning` on `[0.1, 0.1, 0.1, 0.1]` and `-0.0` under `-W error`, suppressing Pearson CI at `n = 3`, handling `|r| == 1.0` and sub-1.0 float64 collinearity cleanly at `n >= 4`, short-circuiting `n = 0` before array slicing in syntax, and rejecting all-sparse inputs with HTTP `422`.
+- **Option decouplings:** Verified `spearman=True` + `pearson=False` + `report_significance=False` + `flag_significant=True` + `ci=True`, Kendall-only, `heatmap=False`, and all 3 coefficients disabled across both API responses and generated syntax.
+- **Built-in dataset safety:** `study_scores` (`48` rows) remains at index `0`, `study_habits` (`30` rows, `4` numeric columns + `2` metadata/grouping columns) is loaded at index `1`, both sit in `_builtin_ids` surviving LRU upload eviction, and `frontend/src/store/workspaceStore.ts` remains unaffected.
+- **Boundaries & LoC guard:** All `7` Pydantic schemas in `backend/app/schemas/correlation.py` enforce `ConfigDict(extra="forbid")`, net production LoC is `389 <= 400`, and `0` comments/docstrings/suppressions were added.
 
-`backend/app/stats/primitives.py` now provides `compute_sample_moments(values)` which checks `if float(np.ptp(values)) == 0.0:` before computing `np.mean`/`np.std`, returning exact `mean = 0.0 if constant == 0.0 else constant`, `sd = 0.0`, and `se = 0.0`.
-Both `compute_group_descriptives` (`primitives.py`) and `compute_one_sample_ttest` (`one_sample_ttest.py`) call `compute_sample_moments(values)`, and `generate_one_sample_ttest_syntax` (`syntax.py`) mirrors the same `float(np.ptp(sample)) == 0.0` guard.
+## Non-blocking observations
 
-Blast radius verified across all `compute_group_descriptives` callers (`descriptives.py` handles `n == 1` separately before calling it; `engine.py`, `anova.py`, `paired_ttest.py`, and `one_sample_ttest.py` enforce `n >= 2`).
-Verified live on port `8015` and in direct edge-case probes (`[0.1, 0.1, 0.1]`, `[7.1, 7.1, 7.1]`, `[-0.0, -0.0, -0.0]`, `[1e-5, 1e-5, 1e-5]`):
-- Equal case (`0.1 == 0.1`): HTTP `200`, `t = 0.0`, `p = 1.0`, `ci = [0.1, 0.1]`, `cohens_d = None`, `variable_sd = 0.0`, zero-SD note present, and generated Python syntax prints `t=0.000, df=2, p=1.00000, 95% CI=[0.10, 0.10]` and `Cohen's d: nan`.
-- Unequal case (`0.1 != 0.2`): HTTP `422` (`Every observation is identical and differs from the test value; the one-sample t statistic is undefined.`).
-- Regression test `test_one_sample_constant_decimal_column_and_syntax_parity` covers engine, HTTP `200`/`422`, and generated syntax subprocess execution.
-
-## Non-blocking polish verified
-
-- `backend/app/explain/one_sample_fallback.py`: `_fmt_value(0.0)` now formats non-p-value zero as `"0"` while `is_p_value and 0.0 <= value < 0.001` returns `"less than 0.001"`.
-- `frontend/src/components/OneSampleTTestPane.tsx`: `!hasAnySection && notes.length === 0` prevents `"Enable at least one output option on the left."` from rendering above `Notes` when an enabled option produces a note-only result.
-
-## Queued follow-ups (non-blocking for Slice 3.4)
-
-- `handoff/GARDENING_QUEUE.md` retains the `LINT_BLOCKED` (`Count: 2`) entry to sweep `backend/app/stats/paired_ttest.py` onto `compute_sample_moments` in a gardening pass, and the `OPEN` (`Count: 1`) entry for pre-existing `_explain_dataset_or_syntax` hardcoded wording in `backend/app/explain/fallback.py`.
+- Pre-existing narration comment adjacent to the updated assertion at `backend/tests/test_slice15_remediation.py:117` still mentions only `study_scores`; remove it the next time that test file is touched.
+- Genuinely non-constant near-constant float64 inputs (for example `[1e10, 1e10 + 1e-6, 1e10, 1e10]`) continue to surface SciPy's standard `NearConstantInputWarning`, which is appropriate for ill-conditioned non-constant data.
+- No new systemic anti-pattern (`Count >= 2`) was introduced; `handoff/GARDENING_QUEUE.md` required no additions.
 
 ## Verdict
 
-**PASS** at `2c8499b4d3a9ce7f0d1570416a73bbf0fb27615c`.
+**PASS** at `d8ff93cd513c45e3995566a5a4517b0d31f4144d`.
 
-@poteto: Slice 3.4 is updated to `PASS` in `docs/ROADMAP.md` and `docs/FEATURE_MAP.md`. Present the 1-Screen Evidence Report (including the 1-line Top Finding Fixed above and live smoke proof) to Maulana for review and manual push from the host terminal.
+@poteto: Slice `S3.5.a` is updated to `PASS` in `docs/ROADMAP.md` and `docs/FEATURE_MAP.md`. Commit the review/status doc updates cleanly if desired, present the 1-Screen Evidence Report to Maulana, and leave pushing to `origin` for explicit approval / host terminal execution.
