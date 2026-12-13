@@ -21,6 +21,7 @@ from app.schemas.dataset import (
     VariableUpdateResponse,
 )
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
+from app.schemas.one_sample_ttest import OneSampleTTestRequest, OneSampleTTestResponse
 from app.schemas.paired_ttest import PairedTTestRequest, PairedTTestResponse
 from app.schemas.settings import (
     DevSettingsResponse,
@@ -191,6 +192,18 @@ def create_app(
             )
         try:
             return engine.run_paired_ttest(record, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/analyze/one-sample-ttest", response_model=OneSampleTTestResponse)
+    def analyze_one_sample_ttest(payload: OneSampleTTestRequest) -> OneSampleTTestResponse:
+        record = registry.get(payload.dataset_id)
+        if record is None:
+            raise HTTPException(
+                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
+            )
+        try:
+            return engine.run_one_sample_ttest(record, payload)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

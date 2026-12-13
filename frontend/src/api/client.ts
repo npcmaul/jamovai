@@ -9,6 +9,8 @@ import type {
   DevStatusResponse,
   IndependentTTestRequest,
   IndependentTTestResponse,
+  OneSampleTTestRequest,
+  OneSampleTTestResponse,
   PairedTTestRequest,
   PairedTTestResponse,
   OneWayAnovaRequest,
@@ -34,16 +36,24 @@ async function parseResponse<T>(response: Response): Promise<T> {
     let detail = `Request failed (${response.status})`;
     try {
       const payload = (await response.json()) as { detail?: unknown };
-      if (typeof payload.detail === "string" && payload.detail.trim().length > 0) {
+      if (
+        typeof payload.detail === "string" &&
+        payload.detail.trim().length > 0
+      ) {
         detail = payload.detail;
       } else if (Array.isArray(payload.detail)) {
         const messages = payload.detail
           .map((item) =>
-            item && typeof item === "object" && "msg" in item && typeof item.msg === "string"
+            item &&
+            typeof item === "object" &&
+            "msg" in item &&
+            typeof item.msg === "string"
               ? item.msg
               : null,
           )
-          .filter((msg): msg is string => msg !== null && msg.trim().length > 0);
+          .filter(
+            (msg): msg is string => msg !== null && msg.trim().length > 0,
+          );
         if (messages.length > 0) {
           detail = messages.join("; ");
         }
@@ -56,7 +66,9 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function fetchDatasets(signal?: AbortSignal): Promise<DatasetListResponse> {
+export async function fetchDatasets(
+  signal?: AbortSignal,
+): Promise<DatasetListResponse> {
   const response = await fetch("/api/datasets", { signal });
   return parseResponse<DatasetListResponse>(response);
 }
@@ -79,12 +91,15 @@ export async function patchDatasetCells(
   edits: CellEdit[],
   signal?: AbortSignal,
 ): Promise<DatasetCellUpdateResponse> {
-  const response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}/cells`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ edits }),
-    signal,
-  });
+  const response = await fetch(
+    `/api/datasets/${encodeURIComponent(datasetId)}/cells`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ edits }),
+      signal,
+    },
+  );
   return parseResponse<DatasetCellUpdateResponse>(response);
 }
 
@@ -106,7 +121,9 @@ export async function patchDatasetVariable(
   return parseResponse<VariableUpdateResponse>(response);
 }
 
-export async function uploadDatasetCsv(file: File): Promise<DatasetPreviewResponse> {
+export async function uploadDatasetCsv(
+  file: File,
+): Promise<DatasetPreviewResponse> {
   const formData = new FormData();
   formData.append("file", file);
   const response = await fetch("/api/datasets/upload", {
@@ -142,6 +159,19 @@ export async function runPairedTTest(
   return parseResponse<PairedTTestResponse>(response);
 }
 
+export async function runOneSampleTTest(
+  request: OneSampleTTestRequest,
+  signal?: AbortSignal,
+): Promise<OneSampleTTestResponse> {
+  const response = await fetch("/api/analyze/one-sample-ttest", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+    signal,
+  });
+  return parseResponse<OneSampleTTestResponse>(response);
+}
+
 export async function runDescriptives(
   request: DescriptivesRequest,
   signal?: AbortSignal,
@@ -168,7 +198,9 @@ export async function runOneWayAnova(
   return parseResponse<OneWayAnovaResponse>(response);
 }
 
-export async function fetchSettings(signal?: AbortSignal): Promise<SettingsResponse> {
+export async function fetchSettings(
+  signal?: AbortSignal,
+): Promise<SettingsResponse> {
   const response = await fetch("/api/settings", { signal });
   return parseResponse<SettingsResponse>(response);
 }
@@ -184,12 +216,16 @@ export async function updateSettings(
   return parseResponse<SettingsResponse>(response);
 }
 
-export async function fetchDevStatus(signal?: AbortSignal): Promise<DevStatusResponse> {
+export async function fetchDevStatus(
+  signal?: AbortSignal,
+): Promise<DevStatusResponse> {
   const response = await fetch("/api/dev/status", { signal });
   return parseResponse<DevStatusResponse>(response);
 }
 
-export async function fetchDevSettings(signal?: AbortSignal): Promise<DevSettingsResponse> {
+export async function fetchDevSettings(
+  signal?: AbortSignal,
+): Promise<DevSettingsResponse> {
   const response = await fetch("/api/dev/settings", { signal });
   return parseResponse<DevSettingsResponse>(response);
 }

@@ -1,5 +1,11 @@
 import { PanelLeftClose } from "lucide-react";
-import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type MouseEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { AnalysisRibbon } from "./components/AnalysisRibbon";
 import { AnovaOptionsPanel } from "./components/AnovaOptionsPanel";
 import { AnovaPane } from "./components/AnovaPane";
@@ -11,6 +17,8 @@ import { ExplainBubble } from "./components/ExplainBubble";
 import { LandingPage } from "./components/LandingPage";
 import { PairedTTestOptionsPanel } from "./components/PairedTTestOptionsPanel";
 import { PairedTTestPane } from "./components/PairedTTestPane";
+import { OneSampleTTestOptionsPanel } from "./components/OneSampleTTestOptionsPanel";
+import { OneSampleTTestPane } from "./components/OneSampleTTestPane";
 import { ResultsPane } from "./components/ResultsPane";
 import { SettingsModal } from "./components/SettingsModal";
 import { SplitPaneDivider } from "./components/SplitPaneDivider";
@@ -21,7 +29,11 @@ import {
   resolveExplainTargetFromOrigin,
 } from "./explain/contextAssembler";
 import { useExplainStore } from "./store/explainStore";
-import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, useLayoutStore } from "./store/layoutStore";
+import {
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  useLayoutStore,
+} from "./store/layoutStore";
 import { useUiPrefsStore } from "./store/uiPrefsStore";
 import { useWorkspaceStore } from "./store/workspaceStore";
 
@@ -68,7 +80,11 @@ export function App({ initialEntered = false }: AppProps) {
       if (event.key === "Control" || event.key === "Meta") {
         setModifierHeld(true);
       }
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "d") {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.shiftKey &&
+        event.key.toLowerCase() === "d"
+      ) {
         event.preventDefault();
         void openDevSettings();
       }
@@ -124,6 +140,7 @@ export function App({ initialEntered = false }: AppProps) {
         descriptivesResult: wsState.descriptivesResult,
         anovaResult: wsState.anovaResult,
         pairedResult: wsState.pairedResult,
+        oneSampleResult: wsState.oneSampleResult,
       },
       {
         audioEnabled: false,
@@ -149,7 +166,10 @@ export function App({ initialEntered = false }: AppProps) {
   if (!hasEnteredApp) {
     return (
       <>
-        <LandingPage onTry={() => setHasEnteredApp(true)} onOpenSettings={openSettings} />
+        <LandingPage
+          onTry={() => setHasEnteredApp(true)}
+          onOpenSettings={openSettings}
+        />
         <SettingsModal />
         <DeveloperSettingsModal />
       </>
@@ -244,6 +264,8 @@ export function App({ initialEntered = false }: AppProps) {
               <AnovaOptionsPanel />
             ) : activeAnalysis === "paired_ttest" ? (
               <PairedTTestOptionsPanel />
+            ) : activeAnalysis === "one_sample_ttest" ? (
+              <OneSampleTTestOptionsPanel />
             ) : (
               <TTestOptionsPanel />
             )}
@@ -255,8 +277,12 @@ export function App({ initialEntered = false }: AppProps) {
             width={sidebarWidth}
             minWidth={MIN_SIDEBAR_WIDTH}
             maxWidth={MAX_SIDEBAR_WIDTH}
-            getContainerWidth={() => mainRef.current?.getBoundingClientRect().width}
-            getRenderedSidebarWidth={() => sidebarRef.current?.getBoundingClientRect().width}
+            getContainerWidth={() =>
+              mainRef.current?.getBoundingClientRect().width
+            }
+            getRenderedSidebarWidth={() =>
+              sidebarRef.current?.getBoundingClientRect().width
+            }
             onResize={setSidebarWidth}
             onReset={resetSidebarWidth}
           />
@@ -271,13 +297,21 @@ export function App({ initialEntered = false }: AppProps) {
           }}
           className="document-scroll min-w-0 flex-1 px-6 py-6 sm:px-10 sm:py-8 lg:h-full lg:overflow-y-auto lg:overscroll-contain"
         >
-          <div className={sidebarCollapsed ? "mx-auto w-full max-w-[1200px]" : "mx-auto w-full max-w-[920px]"}>
+          <div
+            className={
+              sidebarCollapsed
+                ? "mx-auto w-full max-w-[1200px]"
+                : "mx-auto w-full max-w-[920px]"
+            }
+          >
             {activeAnalysis === "descriptives" ? (
               <DescriptivesPane />
             ) : activeAnalysis === "one_way_anova" ? (
               <AnovaPane />
             ) : activeAnalysis === "paired_ttest" ? (
               <PairedTTestPane />
+            ) : activeAnalysis === "one_sample_ttest" ? (
+              <OneSampleTTestPane />
             ) : (
               <ResultsPane />
             )}

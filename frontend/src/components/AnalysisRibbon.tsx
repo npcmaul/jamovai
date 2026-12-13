@@ -13,12 +13,16 @@ interface AnalysisRibbonProps {
 }
 
 const RIBBON_GROUPS: RibbonGroup[] = [
-  { title: "Exploration", items: [{ id: "descriptives", label: "Descriptives" }] },
+  {
+    title: "Exploration",
+    items: [{ id: "descriptives", label: "Descriptives" }],
+  },
   {
     title: "T-Tests",
     items: [
       { id: "independent_ttest", label: "Independent Samples" },
       { id: "paired_ttest", label: "Paired Samples" },
+      { id: "one_sample_ttest", label: "One Sample" },
     ],
   },
   { title: "ANOVA", items: [{ id: "one_way_anova", label: "One-Way" }] },
@@ -43,7 +47,12 @@ export function AnalysisRibbon({
       className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-b px-5 py-1.5"
     >
       {RIBBON_GROUPS.map((group) => (
-        <div key={group.title} role="group" aria-label={group.title} className="flex flex-col">
+        <div
+          key={group.title}
+          role="group"
+          aria-label={group.title}
+          className="flex flex-col"
+        >
           <span
             style={{ color: "var(--ink-muted)" }}
             className="text-[10px] font-semibold tracking-wider uppercase"

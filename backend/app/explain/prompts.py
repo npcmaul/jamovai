@@ -53,6 +53,17 @@ PAIRED_RULE = (
     "normality_violated is true, note that the differences depart from a bell shape."
 )
 
+ONE_SAMPLE_RULE = (
+    "ONE-SAMPLE T-TEST CONTEXT: The clicked element belongs to a one-sample t-test comparing "
+    "the mean of one numeric column with a fixed test value (often zero). Explain the sample "
+    "mean, the test value, the gap between them, the spread, and the confidence interval. Never "
+    "mention Levene's test, independent groups, paired differences, Welch's F, or eta/omega "
+    "squared. Read the live numbers from results_summary (one_sample_t, one_sample_df, "
+    "one_sample_p, one_sample_mean, one_sample_sd, one_sample_se, one_sample_ci_low, "
+    "one_sample_ci_high, one_sample_d, one_sample_test_value), diagnostics, and target.value when "
+    "present. When normality_violated is true, note that the values depart from a bell shape."
+)
+
 
 def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     """Build compact (system_prompt, user_prompt) using ONLY structured summary stats."""
@@ -64,6 +75,9 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     is_descriptives = payload.analysis is not None and payload.analysis.test_id == "descriptives"
     is_anova = payload.analysis is not None and payload.analysis.test_id == "one_way_anova"
     is_paired = payload.analysis is not None and payload.analysis.test_id == "paired_ttest"
+    is_one_sample = (
+        payload.analysis is not None and payload.analysis.test_id == "one_sample_ttest"
+    )
 
     is_simplifying = (
         is_eli5
@@ -90,6 +104,8 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         directives.append(DESCRIPTIVES_RULE)
     elif is_paired:
         directives.append(PAIRED_RULE)
+    elif is_one_sample:
+        directives.append(ONE_SAMPLE_RULE)
     elif is_anova:
         directives.append(ANOVA_RULE)
         if is_eli5:
@@ -171,6 +187,14 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             "standard deviation of the within-row differences, the paired degrees of freedom "
             "(n minus 1), the standard error of the mean difference, the t ratio, the 95 percent "
             "confidence interval, and Cohen's d_z."
+        )
+    elif payload.refinement_direction == "technical" and is_one_sample:
+        directives.append(
+            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
+            "Step up in technical precision beyond previous_explanation. Include the sample "
+            "mean minus the test value, the one-sample degrees of freedom (n minus 1), the "
+            "standard error of the mean, the t ratio, the 95 percent confidence interval, "
+            "and Cohen's d."
         )
     elif payload.refinement_direction == "technical" and is_anova:
         directives.append(
@@ -260,6 +284,23 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
                 "ACTIVE NORMALITY NOTE: the Shapiro-Wilk result for the paired differences is "
                 f"below .05 (shapiro_p={payload.diagnostics.shapiro_p_min}). Mention in plain "
                 "words that the differences depart from a bell shape."
+            )
+    elif (
+        payload.diagnostics is not None
+        and payload.diagnostics.normality_violated is True
+        and is_one_sample
+    ):
+        if is_eli5:
+            directives.append(
+                "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly instead of making a "
+                "smooth hill, so mention treating the usual score as a rough guide."
+            )
+        else:
+            directives.append(
+                "ACTIVE NORMALITY NOTE: the Shapiro-Wilk result for the sample is below .05 "
+                f"(shapiro_p={payload.diagnostics.shapiro_p_min}). Mention in plain words that "
+                "the values depart from a bell shape and suggest a rank-based check such as "
+                "Wilcoxon signed-rank when the sample is small."
             )
     elif (
         payload.diagnostics is not None

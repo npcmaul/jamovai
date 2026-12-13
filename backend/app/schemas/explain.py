@@ -50,7 +50,7 @@ class ExplainAnalysisSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     test_id: Literal[
-        "independent_ttest", "descriptives", "one_way_anova", "paired_ttest"
+        "independent_ttest", "descriptives", "one_way_anova", "paired_ttest", "one_sample_ttest"
     ] = "independent_ttest"
     dependent_var: str
     grouping_var: str = ""
@@ -97,6 +97,16 @@ class ExplainResultsSummary(BaseModel):
     welch_anova_p: float | None = None
     eta_sq: float | None = None
     omega_sq: float | None = None
+    one_sample_t: float | None = None
+    one_sample_df: float | None = None
+    one_sample_p: float | None = None
+    one_sample_mean: float | None = None
+    one_sample_sd: float | None = None
+    one_sample_se: float | None = None
+    one_sample_ci_low: float | None = None
+    one_sample_ci_high: float | None = None
+    one_sample_d: float | None = None
+    one_sample_test_value: float | None = None
 
 
 class ExplainContextPayload(BaseModel):

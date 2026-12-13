@@ -156,9 +156,15 @@ function buildFollowUpPayload(
   const wsState = useWorkspaceStore.getState();
   const targetAnalysis: AnalysisId = state.activeTarget.id.startsWith("descriptives.")
     ? "descriptives"
-    : state.activeTarget.id.startsWith("ttest.")
-      ? "independent_ttest"
-      : wsState.activeAnalysis;
+    : state.activeTarget.id.startsWith("anova.")
+      ? "one_way_anova"
+      : state.activeTarget.id.startsWith("paired.")
+        ? "paired_ttest"
+        : state.activeTarget.id.startsWith("one_sample.")
+          ? "one_sample_ttest"
+          : state.activeTarget.id.startsWith("ttest.")
+            ? "independent_ttest"
+            : wsState.activeAnalysis;
   const focusVariable =
     state.anchorElement
       ?.closest("[data-explain-variable]")
@@ -176,6 +182,9 @@ function buildFollowUpPayload(
       options: wsState.options,
       activeAnalysis: targetAnalysis,
       descriptivesResult: wsState.descriptivesResult,
+      anovaResult: wsState.anovaResult,
+      pairedResult: wsState.pairedResult,
+      oneSampleResult: wsState.oneSampleResult,
     },
     {
       requestId: nextReqId,

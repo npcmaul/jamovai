@@ -7,13 +7,11 @@ export type ExplainTargetKind =
 
 export type ExplainMode = "spoken_concise" | "static_concept";
 export type ExplainUserLevel = "beginner" | "intermediate";
-export type ComprehensionTier = "initial" | "understand" | "partial" | "confused";
+export type ComprehensionTier =
+  "initial" | "understand" | "partial" | "confused";
 export type RefinementDirection = "none" | "simpler" | "technical";
 export type ExplainSource =
-  | "tier1_cache"
-  | "llm_stream"
-  | "local_context_fallback"
-  | "tts_only";
+  "tier1_cache" | "llm_stream" | "local_context_fallback" | "tts_only";
 
 export interface ExplainTarget {
   id: string;
@@ -32,7 +30,12 @@ export interface ExplainGroupSummary {
 }
 
 export interface ExplainAnalysisSummary {
-  test_id: "independent_ttest" | "descriptives" | "one_way_anova" | "paired_ttest";
+  test_id:
+    | "independent_ttest"
+    | "descriptives"
+    | "one_way_anova"
+    | "paired_ttest"
+    | "one_sample_ttest";
   dependent_var: string;
   grouping_var: string;
   group_order: string[];
@@ -74,6 +77,16 @@ export interface ExplainResultsSummary {
   paired_sd_diff?: number | null;
   paired_ci_low?: number | null;
   paired_ci_high?: number | null;
+  one_sample_t?: number | null;
+  one_sample_df?: number | null;
+  one_sample_p?: number | null;
+  one_sample_mean?: number | null;
+  one_sample_sd?: number | null;
+  one_sample_se?: number | null;
+  one_sample_ci_low?: number | null;
+  one_sample_ci_high?: number | null;
+  one_sample_d?: number | null;
+  one_sample_test_value?: number | null;
 }
 
 export interface ExplainContextPayload {
@@ -92,13 +105,11 @@ export interface ExplainContextPayload {
   results_summary?: ExplainResultsSummary | null;
 }
 
-export type ExplainAudioStatus = "idle" | "streaming" | "cached" | "muted" | "unavailable";
+export type ExplainAudioStatus =
+  "idle" | "streaming" | "cached" | "muted" | "unavailable";
 
 export type ExplainErrorCode =
-  | "llm_not_configured"
-  | "invalid_payload"
-  | "llm_error"
-  | "connection_error";
+  "llm_not_configured" | "invalid_payload" | "llm_error" | "connection_error";
 
 export interface AudioStatusEvent {
   type: "audio_status";

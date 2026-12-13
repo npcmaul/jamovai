@@ -1,5 +1,9 @@
 import { useExplainStore } from "../store/explainStore";
-import { lookupValueLabel, type BoxplotGroupData, type GroupDescriptives } from "../types/api";
+import {
+  lookupValueLabel,
+  type BoxplotGroupData,
+  type GroupDescriptives,
+} from "../types/api";
 
 interface BoxplotSVGProps {
   groups: BoxplotGroupData[];
@@ -11,7 +15,7 @@ interface BoxplotSVGProps {
   groupLabels?: Record<string, string>;
   groupingIsNumeric?: boolean;
   varianceViolated: boolean;
-  explainPrefix?: "ttest" | "descriptives" | "anova" | "paired";
+  explainPrefix?: "ttest" | "descriptives" | "anova" | "paired" | "one_sample";
 }
 
 const WIDTH = 640;
@@ -50,7 +54,14 @@ export function BoxplotSVG({
 
   const allValues: number[] = [];
   for (const grp of groups) {
-    allValues.push(grp.whisker_low, grp.whisker_high, grp.q1, grp.median, grp.q3, grp.mean);
+    allValues.push(
+      grp.whisker_low,
+      grp.whisker_high,
+      grp.q1,
+      grp.median,
+      grp.q3,
+      grp.mean,
+    );
     for (const out of grp.outliers) {
       allValues.push(out);
     }
@@ -83,7 +94,11 @@ export function BoxplotSVG({
     <section
       data-explain-section="Group Boxplot"
       data-explain-variable={
-        explainPrefix === "descriptives" || explainPrefix === "anova" ? dependentVar : undefined
+        explainPrefix === "descriptives" ||
+        explainPrefix === "anova" ||
+        explainPrefix === "one_sample"
+          ? dependentVar
+          : undefined
       }
       style={{
         borderColor: "var(--divider-workspace)",
@@ -93,18 +108,24 @@ export function BoxplotSVG({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">
-            {explainPrefix === "paired" ? "Difference Boxplot" : "Group Boxplot"}
+            {explainPrefix === "paired" ? "Difference Boxplot" : "Boxplot"}
           </h3>
           <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
             Distribution of{" "}
-            <span style={{ color: "var(--ink-primary)" }} className="font-medium">
+            <span
+              style={{ color: "var(--ink-primary)" }}
+              className="font-medium"
+            >
               {dependentDisplay}
             </span>
             {groupingDisplay ? (
               <>
                 {" "}
                 by{" "}
-                <span style={{ color: "var(--ink-primary)" }} className="font-medium">
+                <span
+                  style={{ color: "var(--ink-primary)" }}
+                  className="font-medium"
+                >
                   {groupingDisplay}
                 </span>
               </>
@@ -177,8 +198,19 @@ export function BoxplotSVG({
         />
 
         {/* Compact top-right legend */}
-        <g transform={`translate(${WIDTH - 245}, 12)`} fontSize={10.5} fill="var(--ink-secondary)">
-          <line x1={0} x2={14} y1={5} y2={5} stroke="var(--plot-median)" strokeWidth={2.5} />
+        <g
+          transform={`translate(${WIDTH - 245}, 12)`}
+          fontSize={10.5}
+          fill="var(--ink-secondary)"
+        >
+          <line
+            x1={0}
+            x2={14}
+            y1={5}
+            y2={5}
+            stroke="var(--plot-median)"
+            strokeWidth={2.5}
+          />
           <text x={18} y={9}>
             Median
           </text>
@@ -194,8 +226,16 @@ export function BoxplotSVG({
             width={12}
             height={10}
             rx={1.5}
-            fill={varianceViolated ? "var(--plot-box-warn-fill)" : "var(--plot-box-fill)"}
-            stroke={varianceViolated ? "var(--plot-box-warn-stroke)" : "var(--plot-box-stroke)"}
+            fill={
+              varianceViolated
+                ? "var(--plot-box-warn-fill)"
+                : "var(--plot-box-fill)"
+            }
+            stroke={
+              varianceViolated
+                ? "var(--plot-box-warn-stroke)"
+                : "var(--plot-box-stroke)"
+            }
             strokeWidth={1.25}
           />
           <text x={140} y={9}>
@@ -229,17 +269,23 @@ export function BoxplotSVG({
           const desc = descByName.get(grp.name);
           const sd = desc ? desc.sd : 0;
           const groupDisplay =
-            lookupValueLabel(grp.name, groupLabels, groupingIsNumeric) ?? grp.name;
-          const scope = explainPrefix === "descriptives" ? ` of ${dependentDisplay}` : "";
+            lookupValueLabel(grp.name, groupLabels, groupingIsNumeric) ??
+            grp.name;
+          const scope =
+            explainPrefix === "descriptives" ? ` of ${dependentDisplay}` : "";
           const spreadLabel = `Boxplot Spread${scope} (${groupDisplay}, SD ${sd.toFixed(2)})`;
           const medianLabel = `Boxplot Median${scope} (${groupDisplay})`;
 
           const spreadActive =
-            activeTarget?.id === spreadId && activeTarget?.label === spreadLabel;
+            activeTarget?.id === spreadId &&
+            activeTarget?.label === spreadLabel;
           const medianActive =
-            activeTarget?.id === medianId && activeTarget?.label === medianLabel;
+            activeTarget?.id === medianId &&
+            activeTarget?.label === medianLabel;
 
-          const boxFill = varianceViolated ? "var(--plot-box-warn-fill)" : "var(--plot-box-fill)";
+          const boxFill = varianceViolated
+            ? "var(--plot-box-warn-fill)"
+            : "var(--plot-box-fill)";
           const boxStroke = varianceViolated
             ? "var(--plot-box-warn-stroke)"
             : "var(--plot-box-stroke)";

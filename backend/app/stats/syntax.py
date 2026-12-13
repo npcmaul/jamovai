@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from app.schemas.anova import OneWayAnovaOptions
 from app.schemas.descriptives import DescriptivesOptions
+from app.schemas.one_sample_ttest import OneSampleTTestOptions
 from app.schemas.paired_ttest import PairedTTestOptions
 from app.schemas.stats import IndependentTTestOptions
 
@@ -650,6 +651,140 @@ def generate_descriptives_syntax(
                 "                f'whiskers=[{inliers.min():.2f}, {inliers.max():.2f}], '",
                 "                f'outliers={n_out}'",
                 "            )",
+            ]
+        )
+
+    return "\n".join(lines) + "\n"
+
+
+def generate_one_sample_ttest_syntax(
+    *,
+    dataset_name: str,
+    variable: str,
+    test_value: float,
+    options: OneSampleTTestOptions,
+    column_renames: dict[str, str] | None = None,
+    variable_labels: dict[str, str] | None = None,
+    value_labels: dict[str, dict[str, str]] | None = None,
+    measure_types: dict[str, str] | None = None,
+) -> str:
+    variable_label = (variable_labels or {}).get(variable, variable)
+    metadata_lines = _metadata_header_lines(
+        variable_labels=variable_labels,
+        value_labels=value_labels,
+        measure_types=measure_types,
+    )
+
+    lines: list[str] = [
+        "# JamovAI - Reproducible One-Sample t-Test (Python)",
+        "import csv",
+        "import math",
+        "import sys",
+        "import numpy as np",
+        "from scipy import stats",
+        "",
+        f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
+        f"VARIABLE = {variable!r}",
+        f"VARIABLE_LABEL = {variable_label!r}",
+        f"TEST_VALUE = {test_value!r}",
+        *metadata_lines,
+        "",
+        *_csv_preamble_lines("False", column_renames=column_renames),
+        "",
+        "collected = []",
+        "for row in rows:",
+        "    value = to_number(row.get(VARIABLE))",
+        "    if value is not None:",
+        "        collected.append(value)",
+        "",
+        "sample = np.asarray(collected, dtype=np.float64)",
+        "n = int(sample.size)",
+        "df = float(n - 1)",
+        "mean = float(sample.mean())",
+        "sd = float(sample.std(ddof=1))",
+        "se = sd / math.sqrt(n)",
+    ]
+
+    if options.descriptives:
+        lines.extend(
+            [
+                "",
+                "print('One-Sample Descriptives:')",
+                "print(",
+                "    f'  {VARIABLE_LABEL}: n={n}, mean={mean:.3f}, sd={sd:.3f}, '",
+                "    f'se={se:.3f}, test value={TEST_VALUE:.3f}'",
+                ")",
+            ]
+        )
+
+    if options.student_t:
+        lines.extend(
+            [
+                "",
+                "# Student's one-sample t-test of the mean against TEST_VALUE",
+                "if se == 0.0:",
+                "    if mean != TEST_VALUE:",
+                "        print('The t statistic is undefined: every value equals each other, not "
+                "the test value.')",
+                "        statistic, p_value, ci_low, ci_high = float('nan'), float('nan'), "
+                "mean, mean",
+                "    else:",
+                "        statistic, p_value, ci_low, ci_high = 0.0, 1.0, mean, mean",
+                "else:",
+                "    statistic = (mean - TEST_VALUE) / se",
+                "    p_value = float(2.0 * stats.t.sf(abs(statistic), df))",
+                "    margin = float(stats.t.ppf(0.975, df)) * se",
+                "    ci_low, ci_high = mean - margin, mean + margin",
+                "print(",
+                "    f\"Student's t: t={statistic:.3f}, df={df:.0f}, p={p_value:.5f}, \"",
+                "    f'95% CI=[{ci_low:.2f}, {ci_high:.2f}]'",
+                ")",
+            ]
+        )
+
+    if options.cohens_d:
+        lines.extend(
+            [
+                "",
+                "# Effect size (Cohen's d against the test value, ddof=1)",
+                "cohens_d = (mean - TEST_VALUE) / sd if sd > 0 else float('nan')",
+                "print(f\"Cohen's d: {cohens_d:.3f}\")",
+            ]
+        )
+
+    if options.shapiro_wilk:
+        lines.extend(
+            [
+                "",
+                "# Normality of the observed values (Shapiro-Wilk)",
+                "if 3 <= n <= 5000:",
+                "    if float(np.ptp(sample)) == 0.0:",
+                "        sh_w, sh_p = 1.0, 1.0",
+                "    else:",
+                "        sh = stats.shapiro(sample)",
+                "        sh_w, sh_p = float(sh.statistic), float(sh.pvalue)",
+                "    print(f'Shapiro-Wilk: W={sh_w:.3f}, p={sh_p:.5f}')",
+                "else:",
+                "    print('Shapiro-Wilk needs between 3 and 5000 observations.')",
+            ]
+        )
+
+    if options.boxplot:
+        lines.extend(
+            [
+                "",
+                "# Boxplot Tukey 5-number summary of the observed values",
+                "if n >= 2:",
+                "    q1, med, q3 = np.percentile(sample, [25.0, 50.0, 75.0])",
+                "    iqr = q3 - q1",
+                "    low_f, high_f = q1 - 1.5 * iqr, q3 + 1.5 * iqr",
+                "    inliers = sample[(sample >= low_f) & (sample <= high_f)]",
+                "    n_out = int(np.sum((sample < low_f) | (sample > high_f)))",
+                "    print(",
+                "        f'Boxplot {VARIABLE_LABEL}: Q1={q1:.2f}, median={med:.2f}, "
+                "Q3={q3:.2f}, '",
+                "        f'whiskers=[{inliers.min():.2f}, {inliers.max():.2f}], outliers={n_out}'",
+                "    )",
             ]
         )
 

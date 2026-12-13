@@ -11,6 +11,7 @@ from scipy import stats as scipy_stats
 
 from app.schemas.anova import OneWayAnovaRequest, OneWayAnovaResponse
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
+from app.schemas.one_sample_ttest import OneSampleTTestRequest, OneSampleTTestResponse
 from app.schemas.paired_ttest import PairedTTestRequest, PairedTTestResponse
 from app.schemas.stats import (
     AnalysisMetadata,
@@ -27,6 +28,7 @@ from app.schemas.stats import (
 from app.stats.anova import compute_one_way_anova
 from app.stats.datasets import DatasetRecord
 from app.stats.descriptives import compute_descriptives
+from app.stats.one_sample_ttest import compute_one_sample_ttest
 from app.stats.paired_ttest import compute_paired_ttest
 from app.stats.primitives import (
     canonical_group_key,
@@ -64,6 +66,12 @@ class StatsEngine(Protocol):
         request: PairedTTestRequest,
     ) -> PairedTTestResponse: ...
 
+    def run_one_sample_ttest(
+        self,
+        dataset: DatasetRecord,
+        request: OneSampleTTestRequest,
+    ) -> OneSampleTTestResponse: ...
+
 
 class SciPyStatsEngine:
     """Fast local SciPy/NumPy implementation of StatsEngine."""
@@ -88,6 +96,13 @@ class SciPyStatsEngine:
         request: PairedTTestRequest,
     ) -> PairedTTestResponse:
         return compute_paired_ttest(dataset, request)
+
+    def run_one_sample_ttest(
+        self,
+        dataset: DatasetRecord,
+        request: OneSampleTTestRequest,
+    ) -> OneSampleTTestResponse:
+        return compute_one_sample_ttest(dataset, request)
 
     def run_independent_ttest(
         self,

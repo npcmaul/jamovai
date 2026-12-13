@@ -5,6 +5,7 @@ import type {
   IndependentTTestResponse,
   OneWayAnovaResponse,
   PairedTTestResponse,
+  OneSampleTTestResponse,
 } from "../types/api";
 import type {
   ComprehensionTier,
@@ -72,7 +73,9 @@ function slugify(value: string): string {
     .slice(0, 48);
 }
 
-function parseScalarValue(raw: string | undefined): string | number | boolean | null | undefined {
+function parseScalarValue(
+  raw: string | undefined,
+): string | number | boolean | null | undefined {
   if (raw === undefined || raw === "") {
     return undefined;
   }
@@ -85,11 +88,12 @@ function parseScalarValue(raw: string | undefined): string | number | boolean | 
   return raw;
 }
 
-export function extractExplainTargetFromElement(element: Element): ExplainTarget | null {
+export function extractExplainTargetFromElement(
+  element: Element,
+): ExplainTarget | null {
   const id = element.getAttribute("data-explain-id")?.trim();
   const kindRaw = element.getAttribute("data-explain-kind")?.trim() as
-    | ExplainTargetKind
-    | undefined;
+    ExplainTargetKind | undefined;
   if (!id || !kindRaw || !VALID_KINDS.has(kindRaw)) {
     return null;
   }
@@ -123,14 +127,17 @@ export interface ResolvedExplainTarget {
  *
  * Raw preview cells (`data-raw-data-cell="true"`) emit column metadata only (`dataset.column.<col>`).
  */
-export function resolveExplainTargetFromOrigin(origin: Element): ResolvedExplainTarget | null {
+export function resolveExplainTargetFromOrigin(
+  origin: Element,
+): ResolvedExplainTarget | null {
   if (origin.closest("#explain-bubble-root, [role='dialog']")) {
     return null;
   }
 
   const rawCell = origin.closest("[data-raw-data-cell='true']");
   if (rawCell) {
-    const colName = rawCell.getAttribute("data-column-name")?.trim() || "dataset_column";
+    const colName =
+      rawCell.getAttribute("data-column-name")?.trim() || "dataset_column";
     const colKind = rawCell.getAttribute("data-column-kind")?.trim() || "value";
     const colSlug = slugify(colName) || "column";
     return {
@@ -152,12 +159,17 @@ export function resolveExplainTargetFromOrigin(origin: Element): ResolvedExplain
         .closest("[data-explain-variable]")
         ?.getAttribute("data-explain-variable")
         ?.trim();
-      return variable ? { target, anchor: explicitEl, variable } : { target, anchor: explicitEl };
+      return variable
+        ? { target, anchor: explicitEl, variable }
+        : { target, anchor: explicitEl };
     }
   }
 
   const candidate = origin.closest(READABLE_TEXT_SELECTOR);
-  if (!candidate || IGNORED_CONTAINER_TAGS.has(candidate.tagName.toUpperCase())) {
+  if (
+    !candidate ||
+    IGNORED_CONTAINER_TAGS.has(candidate.tagName.toUpperCase())
+  ) {
     return null;
   }
   if (candidate.closest("[data-raw-data-cell='true']")) {
@@ -170,8 +182,10 @@ export function resolveExplainTargetFromOrigin(origin: Element): ResolvedExplain
   }
 
   const section =
-    candidate.closest("[data-explain-section]")?.getAttribute("data-explain-section")?.trim() ||
-    "JamovAI Workspace";
+    candidate
+      .closest("[data-explain-section]")
+      ?.getAttribute("data-explain-section")
+      ?.trim() || "JamovAI Workspace";
   const textSlug = slugify(cleanedText) || "item";
 
   return {
@@ -193,6 +207,7 @@ export interface WorkspaceExplainSnapshot {
   descriptivesResult?: DescriptivesResponse | null;
   anovaResult?: OneWayAnovaResponse | null;
   pairedResult?: PairedTTestResponse | null;
+  oneSampleResult?: OneSampleTTestResponse | null;
 }
 
 export interface AssembleExplainOptions {
@@ -213,9 +228,13 @@ const MIN_NON_IDENTIFYING_GROUP_N = 2;
 function summarizeDescriptives(
   res: DescriptivesResponse,
   focusVariable: string | undefined,
-): { analysis: ExplainAnalysisSummary; diagnostics: ExplainDiagnosticsSummary } | null {
+): {
+  analysis: ExplainAnalysisSummary;
+  diagnostics: ExplainDiagnosticsSummary;
+} | null {
   const variable =
-    focusVariable !== undefined && res.analysis.variables.includes(focusVariable)
+    focusVariable !== undefined &&
+    res.analysis.variables.includes(focusVariable)
       ? focusVariable
       : res.analysis.variables[0];
   if (variable === undefined) {
@@ -228,13 +247,25 @@ function summarizeDescriptives(
     row.mean !== null &&
     row.sd !== null &&
     row.median !== null
-      ? [{ name: row.group ?? "All", n: row.n, mean: row.mean, sd: row.sd, median: row.median }]
+      ? [
+          {
+            name: row.group ?? "All",
+            n: row.n,
+            mean: row.mean,
+            sd: row.sd,
+            median: row.median,
+          },
+        ]
       : [],
   );
-  const shapiroPs = variableRows.flatMap((row) => (row.shapiro_p !== null ? [row.shapiro_p] : []));
+  const shapiroPs = variableRows.flatMap((row) =>
+    row.shapiro_p !== null ? [row.shapiro_p] : [],
+  );
   const shapiroMin = shapiroPs.length > 0 ? Math.min(...shapiroPs) : null;
 
-  const optionsEnabled = (Object.entries(res.analysis.options) as [string, boolean][])
+  const optionsEnabled = (
+    Object.entries(res.analysis.options) as [string, boolean][]
+  )
     .filter(([, enabled]) => enabled)
     .map(([key]) => key);
 
@@ -251,7 +282,8 @@ function summarizeDescriptives(
     },
     diagnostics: {
       shapiro_p_min: shapiroMin,
-      normality_violated: shapiroMin === null ? null : shapiroMin < NORMALITY_ALPHA,
+      normality_violated:
+        shapiroMin === null ? null : shapiroMin < NORMALITY_ALPHA,
     },
   };
 }
@@ -261,7 +293,9 @@ function summarizeAnova(res: OneWayAnovaResponse): {
   diagnostics: ExplainDiagnosticsSummary;
   resultsSummary: ExplainResultsSummary;
 } {
-  const optionsEnabled = (Object.entries(res.analysis.options) as [string, boolean][])
+  const optionsEnabled = (
+    Object.entries(res.analysis.options) as [string, boolean][]
+  )
     .filter(([, enabled]) => enabled)
     .map(([key]) => key);
 
@@ -311,7 +345,9 @@ function summarizePaired(res: PairedTTestResponse): {
   diagnostics: ExplainDiagnosticsSummary;
   resultsSummary: ExplainResultsSummary;
 } {
-  const optionsEnabled = (Object.entries(res.analysis.options) as [string, boolean][])
+  const optionsEnabled = (
+    Object.entries(res.analysis.options) as [string, boolean][]
+  )
     .filter(([, enabled]) => enabled)
     .map(([key]) => key);
   const row = res.ttest_rows[0];
@@ -352,6 +388,60 @@ function summarizePaired(res: PairedTTestResponse): {
   };
 }
 
+function summarizeOneSample(res: OneSampleTTestResponse): {
+  analysis: ExplainAnalysisSummary;
+  diagnostics: ExplainDiagnosticsSummary;
+  resultsSummary: ExplainResultsSummary;
+} {
+  const optionsEnabled = (
+    Object.entries(res.analysis.options) as [string, boolean][]
+  )
+    .filter(([, enabled]) => enabled)
+    .map(([key]) => key);
+  const row = res.ttest_rows[0];
+  const desc = res.descriptives[0];
+
+  return {
+    analysis: {
+      test_id: "one_sample_ttest",
+      dependent_var: res.analysis.variable,
+      grouping_var: "",
+      group_order: [],
+      n_used: res.analysis.n_used,
+      n_missing: res.analysis.n_missing,
+      groups:
+        desc && desc.n >= MIN_NON_IDENTIFYING_GROUP_N
+          ? [
+              {
+                name: desc.name,
+                n: desc.n,
+                mean: desc.mean,
+                sd: desc.sd,
+                median: desc.median,
+              },
+            ]
+          : [],
+      options_enabled: optionsEnabled,
+    },
+    diagnostics: {
+      shapiro_p_min: res.diagnostics.shapiro_p,
+      normality_violated: res.diagnostics.normality_violated,
+    },
+    resultsSummary: {
+      one_sample_t: row?.statistic ?? null,
+      one_sample_df: row?.df ?? null,
+      one_sample_p: row?.p_value ?? null,
+      one_sample_mean: row?.mean ?? desc?.mean ?? null,
+      one_sample_sd: row?.sd ?? res.variable_sd,
+      one_sample_se: row?.se ?? desc?.se ?? null,
+      one_sample_ci_low: row?.ci_low ?? null,
+      one_sample_ci_high: row?.ci_high ?? null,
+      one_sample_d: row?.cohens_d ?? res.cohens_d ?? null,
+      one_sample_test_value: res.analysis.test_value,
+    },
+  };
+}
+
 /**
  * Assemble a strict, privacy-safe ExplainContextPayload from canonical store summaries.
  * NEVER reads previewRows or any raw per-observation dataset rows.
@@ -365,8 +455,10 @@ export function assembleExplainPayload(
   const mode: ExplainMode = opts.mode ?? "spoken_concise";
   const userLevel: ExplainUserLevel = opts.userLevel ?? "beginner";
   const audioEnabled = opts.audioEnabled ?? false;
-  const comprehensionTier: ComprehensionTier = opts.comprehensionTier ?? "initial";
-  const refinementDirection: RefinementDirection = opts.refinementDirection ?? "none";
+  const comprehensionTier: ComprehensionTier =
+    opts.comprehensionTier ?? "initial";
+  const refinementDirection: RefinementDirection =
+    opts.refinementDirection ?? "none";
   const revisionStep = opts.revisionStep ?? 0;
   const res = snapshot.result;
   const datasetLoaded =
@@ -375,7 +467,8 @@ export function assembleExplainPayload(
       : res !== null ||
         (snapshot.descriptivesResult ?? null) !== null ||
         (snapshot.anovaResult ?? null) !== null ||
-        (snapshot.pairedResult ?? null) !== null;
+        (snapshot.pairedResult ?? null) !== null ||
+        (snapshot.oneSampleResult ?? null) !== null;
 
   const payload: ExplainContextPayload = {
     request_id: requestId,
@@ -427,12 +520,27 @@ export function assembleExplainPayload(
     return payload;
   }
 
+  if (snapshot.activeAnalysis === "one_sample_ttest") {
+    const oneSample = snapshot.oneSampleResult ?? null;
+    if (!datasetLoaded || !oneSample) {
+      return payload;
+    }
+    const summary = summarizeOneSample(oneSample);
+    payload.analysis = summary.analysis;
+    payload.diagnostics = summary.diagnostics;
+    payload.results_summary = summary.resultsSummary;
+    return payload;
+  }
+
   if (!datasetLoaded || !res) {
     return payload;
   }
 
   const optionsEnabled = (
-    Object.entries(snapshot.options) as [keyof IndependentTTestOptions, boolean][]
+    Object.entries(snapshot.options) as [
+      keyof IndependentTTestOptions,
+      boolean,
+    ][]
   )
     .filter(([, enabled]) => enabled)
     .map(([key]) => key);

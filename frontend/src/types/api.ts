@@ -50,7 +50,10 @@ function parseFiniteNumber(value: PreviewCell | undefined): number | null {
   return Object.is(parsed, -0) || parsed === 0 ? 0 : parsed;
 }
 
-export function normalizeLevelKey(value: PreviewCell | undefined, isNumeric: boolean): string {
+export function normalizeLevelKey(
+  value: PreviewCell | undefined,
+  isNumeric: boolean,
+): string {
   if (value === null || value === undefined) {
     return "";
   }
@@ -104,13 +107,22 @@ export function lookupValueLabel(
   return null;
 }
 
-export function formatVariableDisplay(name: string, columns: ColumnInfo[]): string {
+export function formatVariableDisplay(
+  name: string,
+  columns: ColumnInfo[],
+): string {
   const col = columns.find((item) => item.name === name);
   return col?.label || name;
 }
 
-export function formatGroupDisplay(groupKey: string, col?: ColumnInfo | null): string {
-  return lookupValueLabel(groupKey, col?.value_labels, col?.kind === "numeric") ?? groupKey;
+export function formatGroupDisplay(
+  groupKey: string,
+  col?: ColumnInfo | null,
+): string {
+  return (
+    lookupValueLabel(groupKey, col?.value_labels, col?.kind === "numeric") ??
+    groupKey
+  );
 }
 
 export function formatCellValueLabel(
@@ -296,7 +308,8 @@ export type AnalysisId =
   | "descriptives"
   | "independent_ttest"
   | "one_way_anova"
-  | "paired_ttest";
+  | "paired_ttest"
+  | "one_sample_ttest";
 
 export interface DescriptivesOptions {
   mean: boolean;
@@ -488,6 +501,66 @@ export interface PairedTTestResponse {
   descriptives: GroupDescriptives[];
   difference_sd: number;
   diagnostics: PairedTTestDiagnosticsResult;
+  boxplot_groups: BoxplotGroupData[] | null;
+  notes: string[];
+  python_syntax: string;
+  compute_ms: number;
+}
+
+export interface OneSampleTTestOptions {
+  student_t: boolean;
+  cohens_d: boolean;
+  shapiro_wilk: boolean;
+  descriptives: boolean;
+  boxplot: boolean;
+}
+
+export interface OneSampleTTestRequest {
+  dataset_id: string;
+  variable: string;
+  test_value: number;
+  options: OneSampleTTestOptions;
+}
+
+export interface OneSampleTTestRow {
+  test_key: "student";
+  test_name: string;
+  statistic: number;
+  df: number;
+  p_value: number;
+  mean: number;
+  sd: number;
+  se: number;
+  ci_low: number;
+  ci_high: number;
+  cohens_d: number | null;
+}
+
+export interface OneSampleTTestDiagnosticsResult {
+  shapiro_p: number | null;
+  normality_violated: boolean | null;
+}
+
+export interface OneSampleTTestAnalysisMetadata {
+  test_id: "one_sample_ttest";
+  dataset_id: string;
+  dataset_name: string;
+  variable: string;
+  test_value: number;
+  n_total: number;
+  n_used: number;
+  n_missing: number;
+  options: OneSampleTTestOptions;
+}
+
+export interface OneSampleTTestResponse {
+  analysis: OneSampleTTestAnalysisMetadata;
+  ttest_rows: OneSampleTTestRow[];
+  cohens_d: number | null;
+  assumptions: AssumptionsResult;
+  descriptives: GroupDescriptives[];
+  variable_sd: number;
+  diagnostics: OneSampleTTestDiagnosticsResult;
   boxplot_groups: BoxplotGroupData[] | null;
   notes: string[];
   python_syntax: string;
