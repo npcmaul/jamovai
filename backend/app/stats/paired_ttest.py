@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import time
 
 import numpy as np
@@ -15,7 +14,12 @@ from app.schemas.paired_ttest import (
 )
 from app.schemas.stats import AssumptionsResult, ShapiroGroupResult, ShapiroResult
 from app.stats.datasets import DatasetRecord
-from app.stats.primitives import compute_boxplot_group, compute_group_descriptives, to_finite_float
+from app.stats.primitives import (
+    compute_boxplot_group,
+    compute_group_descriptives,
+    compute_sample_moments,
+    to_finite_float,
+)
 from app.stats.syntax import build_syntax_metadata, generate_paired_ttest_syntax
 
 SHAPIRO_MIN_N = 3
@@ -85,9 +89,7 @@ def compute_paired_ttest(
     differences = first - second
     n = int(differences.size)
     df = float(n - 1)
-    mean_diff = float(np.mean(differences))
-    sd_diff = float(np.std(differences, ddof=1))
-    se_diff = sd_diff / math.sqrt(n)
+    mean_diff, sd_diff, se_diff = compute_sample_moments(differences)
     notes: list[str] = []
 
     if se_diff == 0.0:

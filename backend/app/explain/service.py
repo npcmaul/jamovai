@@ -264,7 +264,7 @@ async def handle_explain_websocket(
             raise
         except WebSocketDisconnect:
             return
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             await safe_send(
                 {
                     "type": "error",
@@ -603,7 +603,7 @@ async def handle_explain_websocket(
                     "message": str(exc),
                 }
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             await safe_send(
                 {
                     "type": "error",

@@ -45,7 +45,7 @@ class PiperTTSProvider:
             import importlib.util
 
             package_installed = importlib.util.find_spec("piper") is not None
-        except Exception:  # noqa: BLE001
+        except (ImportError, ValueError):
             package_installed = False
 
         model_path, config_path = self.resolve_voice_paths(voice)
@@ -132,7 +132,7 @@ class PiperTTSProvider:
                             return True
                         except concurrent.futures.TimeoutError:
                             continue
-                        except Exception:  # noqa: BLE001
+                        except (concurrent.futures.CancelledError, RuntimeError):
                             return False
 
                 try:
@@ -144,7 +144,7 @@ class PiperTTSProvider:
                             break
                         if raw_pcm and not _put_cancellable(bytes(raw_pcm)):
                             break
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     _put_cancellable(exc)
                 finally:
                     _put_cancellable(None)

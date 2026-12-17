@@ -1,33 +1,31 @@
 # Slice Roadmap (`docs/ROADMAP.md`)
 
 Keep this roadmap compact (`<= 60` lines) so every session reads a 1-screen execution map instead of monolithic history.
-Milestone 1 (`S1.1`-`S1.8`) and Milestone 2 (`S2.1`-`S2.3`) are verified on `main`.
+Milestone 1 (`S1.1`-`S1.8`), Milestone 2 (`S2.1`-`S2.3`), and Milestone 3 (`S3.1`-`S3.6.c`) are verified on `main` (`9b95ca0`).
 
-## Active Milestone: Milestone 3 - Clean-Data Core Analyses
+## Active Milestone: Milestone 4 - Hardening & Non-Parametric Parity (Pure Python)
 
-- **Real-World Reference:** Jamovi UX parity on clean CSV data
-- **Walking Skeleton Status:** `VERIFIED`
-- **Active Slice Limit:** `<= 400` net logic LoC per new slice (split `.a`/`.b` if larger)
+- **Real-World Reference:** Jamovi desktop core UX parity + Inverse Pyramid hardening on clean CSV data
+- **Compute Engine Lock:** Pure Python (`scipy`/`numpy`, optional `statsmodels` only if needed; R `jmv` adapter deferred)
+- **Active Slice Limit:** `<= 400` net logic LoC per new slice (split `.a`/`.b`/`.c` if larger)
 
 | ID | Slice | Depends On | Est. Scope | Status |
 |---|---|---|---|---|
-| `S3.1` | Flexible split-pane workspace layout | `S2.3` | `<= 400` LoC | `PASS` |
-| `S3.2` | ANOVA -> One-Way (Fisher/Welch, post-hoc, explain) | `S3.1` | 1-unit slice | `PASS` |
-| `S3.3` | T-Tests -> Paired Samples (paired t, d_z, explain) | `S3.2` | 1-unit slice | `PASS` |
-| `S3.4` | T-Tests -> One Sample (pre-400-LoC WIP unit) | `S3.3` | 1-unit slice | `PASS` |
-| `S3.5.a` | Regression -> Correlation Matrix backend, syntax & `study_habits.csv` | `S3.4` | `<= 400` LoC | `PASS` |
-| `S3.5.b` | Regression -> Correlation Matrix UI & heatmap | `S3.5.a` | `<= 400` LoC | `PASS` |
-| `S3.5.c` | Regression -> Correlation Matrix Click-to-Explain (5 depths + privacy) | `S3.5.b` | `<= 400` LoC | `PASS` |
-| `S3.6.a` | Frequencies -> Contingency Tables (Chi-Square) backend, syntax & `course_outcomes.csv` | `S3.5.c` | `<= 400` LoC | `PASS` |
-| `S3.6.b` | Frequencies -> Contingency Tables UI, APA tables & Citrus Bar SVG | `S3.6.a` | `<= 400` LoC | `PASS` |
-| `S3.6.c` | Frequencies -> Contingency Tables Click-to-Explain (5 depths + privacy) | `S3.6.b` | `<= 400` LoC | `PASS` |
+| `S4.0` | Hardening & Gardening Wave (`LINT_BLOCKED` guardrails, zero-variance sweep, explain parity, `npm audit`) | `S3.6.c` | `<= 400` LoC | `PASS` |
+| `S4.1` | T-Tests -> Independent Samples Non-Parametric Parity (Mann-Whitney U + Rank-Biserial r + Explain) | `S4.0` | `<= 400` LoC | `TODO` |
+| `S4.2` | T-Tests -> Paired & One-Sample Non-Parametric Parity (Wilcoxon Signed-Rank + Explain) | `S4.1` | `<= 400` LoC | `TODO` |
+| `S4.3` | ANOVA -> One-Way Non-Parametric Parity (Kruskal-Wallis + DSCF Post-Hoc + Explain) | `S4.2` | `<= 400` LoC | `TODO` |
+| `S4.4.a` | Regression -> Linear Regression (OLS) backend, syntax & diagnostics | `S4.3` | `<= 400` LoC | `TODO` |
+| `S4.4.b` | Regression -> Linear Regression UI, APA tables & residual/scatter SVG | `S4.4.a` | `<= 400` LoC | `TODO` |
+| `S4.4.c` | Regression -> Linear Regression Click-to-Explain (5 depths + privacy) | `S4.4.b` | `<= 400` LoC | `TODO` |
 
 ## Operator Interrupts & Mid-Stream Ideas
 
 Insert new ideas or mid-stream scope changes here before the next Pre-Slice `/slice-grill`:
 
-- Pure Python (`scipy`/`statsmodels`) vs R `jmv` adapter checkpoint requires explicit approval before non-SciPy modules.
-- Optional Tauri 2.0 desktop packaging remains parked until M3+ core analyses stabilize.
+- Pure Python (`scipy`/`numpy`, optional `statsmodels` only if needed) is locked for Milestone 4+; R `jmv` adapter remains deferred unless explicitly reopened.
+- `Frequencies -> Proportion Tests` (2-Outcome Binomial & N-Outcome Chi-Square Goodness-of-Fit) is available on demand via roadmap interrupt.
+- Optional Tauri 2.0 desktop packaging remains parked until core statistical coverage stabilizes.
 
 ## Status Legend
 

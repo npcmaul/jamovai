@@ -27,6 +27,7 @@ from app.stats.primitives import (
     canonical_group_key,
     compute_boxplot_group,
     compute_group_descriptives,
+    compute_sample_moments,
     to_finite_float,
 )
 from app.stats.syntax import build_syntax_metadata, generate_one_way_anova_syntax
@@ -100,9 +101,21 @@ def _fisher_row(
 ) -> tuple[AnovaTestRow, float, float]:
     k = len(arrays)
     n_total = sum(int(arr.size) for arr in arrays)
-    grand_mean = float(np.mean(np.concatenate(arrays)))
-    ss_between = float(sum(arr.size * (float(np.mean(arr)) - grand_mean) ** 2 for arr in arrays))
-    ss_within = float(sum(float(np.sum((arr - np.mean(arr)) ** 2)) for arr in arrays))
+    all_values = np.concatenate(arrays)
+    grand_mean, _, _ = compute_sample_moments(all_values)
+    group_moments = [compute_sample_moments(arr) for arr in arrays]
+    ss_between = float(
+        sum(
+            arr.size * (mean - grand_mean) ** 2
+            for arr, (mean, _, _) in zip(arrays, group_moments, strict=True)
+        )
+    )
+    ss_within = float(
+        sum(
+            0.0 if sd == 0.0 else float(np.sum((arr - mean) ** 2))
+            for arr, (mean, sd, _) in zip(arrays, group_moments, strict=True)
+        )
+    )
     df1 = k - 1
     df2 = n_total - k
     ms_within = ss_within / df2
@@ -140,8 +153,15 @@ def _fisher_row(
 def _welch_row(arrays: list[np.ndarray]) -> AnovaTestRow:
     k = len(arrays)
     ns = np.asarray([arr.size for arr in arrays], dtype=np.float64)
-    means = np.asarray([np.mean(arr) for arr in arrays], dtype=np.float64)
-    variances = np.asarray([np.var(arr, ddof=1) for arr in arrays], dtype=np.float64)
+    moments = [compute_sample_moments(arr) for arr in arrays]
+    means = np.asarray([mean for mean, _, _ in moments], dtype=np.float64)
+    variances = np.asarray(
+        [
+            0.0 if sd == 0.0 else float(np.var(arr, ddof=1))
+            for arr, (_, sd, _) in zip(arrays, moments, strict=True)
+        ],
+        dtype=np.float64,
+    )
     weights = ns / variances
     weight_sum = float(np.sum(weights))
     weighted_mean = float(np.sum(weights * means) / weight_sum)
@@ -166,9 +186,10 @@ def _tukey_rows(
     df_within: float,
 ) -> list[PostHocRow]:
     k = len(arrays)
+    means = [compute_sample_moments(arr)[0] for arr in arrays]
     rows: list[PostHocRow] = []
     for i, j in combinations(range(k), 2):
-        diff = float(np.mean(arrays[i]) - np.mean(arrays[j]))
+        diff = means[i] - means[j]
         se = math.sqrt(ms_within * (1.0 / arrays[i].size + 1.0 / arrays[j].size))
         if se == 0.0:
             t_stat, p_val = 0.0, 1.0
@@ -194,12 +215,13 @@ def _tukey_rows(
 
 def _games_howell_rows(names: list[str], arrays: list[np.ndarray]) -> list[PostHocRow]:
     k = len(arrays)
+    means = [compute_sample_moments(arr)[0] for arr in arrays]
     rows: list[PostHocRow] = []
     for i, j in combinations(range(k), 2):
         a, b = arrays[i], arrays[j]
-        diff = float(np.mean(a) - np.mean(b))
-        va = float(np.var(a, ddof=1)) / a.size
-        vb = float(np.var(b, ddof=1)) / b.size
+        diff = means[i] - means[j]
+        va = (0.0 if float(np.ptp(a)) == 0.0 else float(np.var(a, ddof=1))) / a.size
+        vb = (0.0 if float(np.ptp(b)) == 0.0 else float(np.var(b, ddof=1))) / b.size
         se = math.sqrt(va + vb)
         df = (va + vb) ** 2 / (va**2 / (a.size - 1) + vb**2 / (b.size - 1))
         t_stat = diff / se
@@ -222,7 +244,12 @@ def _games_howell_rows(names: list[str], arrays: list[np.ndarray]) -> list[PostH
 def _levene(arrays: list[np.ndarray]) -> LeveneResult:
     k = len(arrays)
     n_total = sum(int(arr.size) for arr in arrays)
-    deviations = [np.abs(arr - float(np.mean(arr))) for arr in arrays]
+    deviations = [
+        np.zeros_like(arr)
+        if float(np.ptp(arr)) == 0.0
+        else np.abs(arr - compute_sample_moments(arr)[0])
+        for arr in arrays
+    ]
     if all(float(np.ptp(spread)) == 0.0 for spread in deviations):
         stat, p_val = 0.0, 1.0
     else:
@@ -246,7 +273,14 @@ def _shapiro_w_p(values: np.ndarray) -> tuple[float, float]:
 
 
 def _shapiro(names: list[str], arrays: list[np.ndarray]) -> ShapiroResult | None:
-    residuals = np.concatenate([arr - np.mean(arr) for arr in arrays])
+    residuals = np.concatenate(
+        [
+            np.zeros_like(arr)
+            if float(np.ptp(arr)) == 0.0
+            else arr - compute_sample_moments(arr)[0]
+            for arr in arrays
+        ]
+    )
     if not SHAPIRO_MIN_N <= residuals.size <= SHAPIRO_MAX_N:
         return None
     res_w, res_p = _shapiro_w_p(residuals)
@@ -285,7 +319,9 @@ def compute_one_way_anova(
     notes: list[str] = []
 
     fisher_row, ms_within, df_within = _fisher_row(arrays, with_effect_size=options.effect_size)
-    zero_variance = [name for name, arr in zip(names, arrays, strict=True) if np.ptp(arr) == 0]
+    zero_variance = [
+        name for name, arr in zip(names, arrays, strict=True) if float(np.ptp(arr)) == 0.0
+    ]
     if zero_variance and (options.welch or options.games_howell):
         notes.append(
             "Welch's F and Games-Howell need spread inside every group; "

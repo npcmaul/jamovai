@@ -145,5 +145,5 @@ class CloudWSTTSProvider:
             raise
         except TTSUnavailableError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise TTSUnavailableError(f"Cloud WebSocket TTS connection failed: {exc}") from exc

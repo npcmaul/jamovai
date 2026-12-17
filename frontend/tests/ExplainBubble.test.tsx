@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { App } from "../src/App";
 import type { ExplainTransport } from "../src/api/explainSocket";
 import type { WebAudioPlayerLike } from "../src/audio/webAudioPlayer";
@@ -117,7 +117,7 @@ function createMockPlayer() {
 describe("Slice 1.8 Citrus sidebar, independent scroll, sticky ELI5 loop, voice reset, and privacy", () => {
   let sentExplains: ExplainContextPayload[];
   let sentSpeaks: { requestId: string; text: string }[];
-  let cancelSpy: ReturnType<typeof vi.fn>;
+  let cancelSpy: Mock<(requestId?: string) => void>;
   let mockPlayer: ReturnType<typeof createMockPlayer>;
 
   beforeEach(() => {
@@ -127,7 +127,7 @@ describe("Slice 1.8 Citrus sidebar, independent scroll, sticky ELI5 loop, voice 
 
     sentExplains = [];
     sentSpeaks = [];
-    cancelSpy = vi.fn();
+    cancelSpy = vi.fn<(requestId?: string) => void>();
     mockPlayer = createMockPlayer();
 
     const mockTransport: ExplainTransport = {
