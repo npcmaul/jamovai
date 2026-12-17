@@ -6,6 +6,7 @@ import {
   fetchDevStatus,
   patchDatasetCells,
   patchDatasetVariable,
+  runChiSquare,
   runCorrelationMatrix,
   runDescriptives,
   runIndependentTTest,
@@ -17,9 +18,14 @@ import {
 } from "../api/client";
 import {
   isNumericOutcomeColumn,
+  MAX_CONTINGENCY_LEVELS,
   MAX_CORRELATION_VARIABLES,
   type AnalysisId,
   type AnovaOptions,
+  type BarPlotLayout,
+  type BarPlotMode,
+  type ChiSquareOptions,
+  type ChiSquareResponse,
   type ColumnInfo,
   type CorrelationMatrixOptions,
   type CorrelationMatrixResponse,
@@ -104,6 +110,42 @@ export const DEFAULT_CORRELATION_OPTIONS: CorrelationMatrixOptions = {
 const DEFAULT_DESCRIPTIVES_VARIABLE_LIMIT = 6;
 const DEFAULT_CORRELATION_VARIABLE_LIMIT = 4;
 
+export const DEFAULT_CHI_SQUARE_OPTIONS: ChiSquareOptions = {
+  chi_squared: true,
+  continuity_correction: false,
+  likelihood_ratio: false,
+  fisher_exact: false,
+  phi_cramers_v: true,
+  contingency_coefficient: false,
+  expected_counts: false,
+  row_percentages: false,
+  col_percentages: false,
+  total_percentages: false,
+  bar_plot: true,
+  bar_plot_mode: "counts",
+  bar_plot_layout: "grouped",
+};
+
+export type ChiSquareBooleanOption = Exclude<
+  keyof ChiSquareOptions,
+  "bar_plot_mode" | "bar_plot_layout"
+>;
+
+function isContingencyCandidate(col: ColumnInfo): boolean {
+  return col.unique_count >= 2 && col.unique_count <= MAX_CONTINGENCY_LEVELS;
+}
+
+function pickChiSquareVariables(columns: ColumnInfo[]): {
+  chiSquareRowVar: string;
+  chiSquareColVar: string;
+} {
+  const candidates = columns.filter(isContingencyCandidate);
+  return {
+    chiSquareRowVar: candidates[0]?.name ?? "",
+    chiSquareColVar: candidates[1]?.name ?? "",
+  };
+}
+
 function pickDefaultDescriptivesVariables(columns: ColumnInfo[]): string[] {
   return columns
     .filter(isNumericOutcomeColumn)
@@ -169,6 +211,8 @@ function reconcileSelectionsForColumns(
     pairedVariable2: string;
     oneSampleVariable: string;
     correlationVariables: string[];
+    chiSquareRowVar: string;
+    chiSquareColVar: string;
   },
 ): {
   dependentVar: string;
@@ -179,6 +223,8 @@ function reconcileSelectionsForColumns(
   pairedVariable2: string;
   oneSampleVariable: string;
   correlationVariables: string[];
+  chiSquareRowVar: string;
+  chiSquareColVar: string;
 } {
   const colByName = new Map(columns.map((col) => [col.name, col]));
   const numericCols = columns.filter(isNumericOutcomeColumn);
@@ -224,6 +270,22 @@ function reconcileSelectionsForColumns(
     numericNames.has(name),
   );
 
+  const contingencyNames = new Set(
+    columns.filter(isContingencyCandidate).map((col) => col.name),
+  );
+  const chiSquareRowVar = contingencyNames.has(state.chiSquareRowVar)
+    ? state.chiSquareRowVar
+    : (columns.find(
+        (col) => contingencyNames.has(col.name) && col.name !== state.chiSquareColVar,
+      )?.name ?? "");
+  const chiSquareColVar =
+    contingencyNames.has(state.chiSquareColVar) &&
+    state.chiSquareColVar !== chiSquareRowVar
+      ? state.chiSquareColVar
+      : (columns.find(
+          (col) => contingencyNames.has(col.name) && col.name !== chiSquareRowVar,
+        )?.name ?? "");
+
   return {
     dependentVar,
     groupingVar,
@@ -233,6 +295,8 @@ function reconcileSelectionsForColumns(
     pairedVariable2,
     oneSampleVariable,
     correlationVariables,
+    chiSquareRowVar,
+    chiSquareColVar,
   };
 }
 
@@ -249,6 +313,7 @@ const ALL_ANALYSES: AnalysisId[] = [
   "paired_ttest",
   "one_sample_ttest",
   "correlation_matrix",
+  "chi_square",
 ];
 
 const analysisControllers: Partial<Record<AnalysisId, AbortController>> = {};
@@ -259,6 +324,7 @@ const analysisSeqs: Record<AnalysisId, number> = {
   paired_ttest: 0,
   one_sample_ttest: 0,
   correlation_matrix: 0,
+  chi_square: 0,
 };
 
 let activeDatasetController: AbortController | null = null;
@@ -426,6 +492,13 @@ export interface WorkspaceState {
   isCorrelationRunning: boolean;
   correlationError: string | null;
 
+  chiSquareRowVar: string;
+  chiSquareColVar: string;
+  chiSquareOptions: ChiSquareOptions;
+  chiSquareResult: ChiSquareResponse | null;
+  isChiSquareRunning: boolean;
+  chiSquareError: string | null;
+
   isSettingsOpen: boolean;
 
   devStatus: DevStatusResponse | null;
@@ -474,6 +547,13 @@ export interface WorkspaceState {
   toggleCorrelationVariable: (column: string) => void;
   toggleCorrelationOption: (key: keyof CorrelationMatrixOptions) => void;
   runCorrelationAnalysis: () => Promise<void>;
+  setChiSquareRowVar: (column: string) => void;
+  setChiSquareColVar: (column: string) => void;
+  swapChiSquareVariables: () => void;
+  toggleChiSquareOption: (key: ChiSquareBooleanOption) => void;
+  setChiSquareBarPlotMode: (mode: BarPlotMode) => void;
+  setChiSquareBarPlotLayout: (layout: BarPlotLayout) => void;
+  runChiSquareAnalysis: () => Promise<void>;
   runActiveAnalysis: () => Promise<void>;
   openSettings: () => void;
   closeSettings: () => void;
@@ -503,6 +583,9 @@ const EMPTY_ANALYSIS_RESULTS = {
   correlationResult: null as CorrelationMatrixResponse | null,
   isCorrelationRunning: false,
   correlationError: null as string | null,
+  chiSquareResult: null as ChiSquareResponse | null,
+  isChiSquareRunning: false,
+  chiSquareError: null as string | null,
 };
 
 function analysisErrors(message: string | null) {
@@ -513,6 +596,7 @@ function analysisErrors(message: string | null) {
     pairedError: message,
     oneSampleError: message,
     correlationError: message,
+    chiSquareError: message,
   };
 }
 
@@ -527,6 +611,7 @@ function buildLoadedDatasetDefaults(columns: ColumnInfo[]) {
     oneSampleVariable: dependentVar,
     oneSampleTestValue: 0,
     correlationVariables: pickDefaultCorrelationVariables(columns),
+    ...pickChiSquareVariables(columns),
   };
 }
 
@@ -539,6 +624,7 @@ function keepActiveResultOnly(state: WorkspaceState) {
     pairedResult: a === "paired_ttest" ? state.pairedResult : null,
     oneSampleResult: a === "one_sample_ttest" ? state.oneSampleResult : null,
     correlationResult: a === "correlation_matrix" ? state.correlationResult : null,
+    chiSquareResult: a === "chi_square" ? state.chiSquareResult : null,
   };
 }
 
@@ -570,6 +656,9 @@ const initialDataState = {
   oneSampleOptions: { ...DEFAULT_ONE_SAMPLE_OPTIONS },
   correlationVariables: [] as string[],
   correlationOptions: { ...DEFAULT_CORRELATION_OPTIONS },
+  chiSquareRowVar: "",
+  chiSquareColVar: "",
+  chiSquareOptions: { ...DEFAULT_CHI_SQUARE_OPTIONS },
   ...EMPTY_ANALYSIS_RESULTS,
   isSettingsOpen: false,
   devStatus: null as DevStatusResponse | null,
@@ -629,6 +718,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       oneSampleVariable: "",
       oneSampleTestValue: 0,
       correlationVariables: [],
+      chiSquareRowVar: "",
+      chiSquareColVar: "",
       ...EMPTY_ANALYSIS_RESULTS,
       isLoadingDataset: false,
       uploadError: null,
@@ -865,6 +956,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             correlationVariables: state.correlationVariables.map((name) =>
               name === prevName ? nextName : name,
             ),
+            chiSquareRowVar:
+              state.chiSquareRowVar === prevName
+                ? nextName
+                : state.chiSquareRowVar,
+            chiSquareColVar:
+              state.chiSquareColVar === prevName
+                ? nextName
+                : state.chiSquareColVar,
           };
           const reconciled = reconcileSelectionsForColumns(
             response.dataset.columns,
@@ -964,6 +1063,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       paired_ttest: [s.pairedResult, s.isPairedRunning, s.runPairedAnalysis],
       one_sample_ttest: [s.oneSampleResult, s.isOneSampleRunning, s.runOneSampleAnalysis],
       correlation_matrix: [s.correlationResult, s.isCorrelationRunning, s.runCorrelationAnalysis],
+      chi_square: [s.chiSquareResult, s.isChiSquareRunning, s.runChiSquareAnalysis],
     };
     const [res, running, run] = triggers[analysis];
     if (res === null && !running) {
@@ -1218,6 +1318,85 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     );
   },
 
+  setChiSquareRowVar: (column: string) => {
+    set({ chiSquareRowVar: column });
+    void get().runChiSquareAnalysis();
+  },
+
+  setChiSquareColVar: (column: string) => {
+    set({ chiSquareColVar: column });
+    void get().runChiSquareAnalysis();
+  },
+
+  swapChiSquareVariables: () => {
+    const { chiSquareRowVar, chiSquareColVar } = get();
+    set({ chiSquareRowVar: chiSquareColVar, chiSquareColVar: chiSquareRowVar });
+    void get().runChiSquareAnalysis();
+  },
+
+  toggleChiSquareOption: (key: ChiSquareBooleanOption) => {
+    set((state) => ({
+      chiSquareOptions: {
+        ...state.chiSquareOptions,
+        [key]: !state.chiSquareOptions[key],
+      },
+    }));
+    void get().runChiSquareAnalysis();
+  },
+
+  setChiSquareBarPlotMode: (mode: BarPlotMode) => {
+    if (get().chiSquareOptions.bar_plot_mode === mode) {
+      return;
+    }
+    set((state) => ({
+      chiSquareOptions: { ...state.chiSquareOptions, bar_plot_mode: mode },
+    }));
+    void get().runChiSquareAnalysis();
+  },
+
+  setChiSquareBarPlotLayout: (layout: BarPlotLayout) => {
+    if (get().chiSquareOptions.bar_plot_layout === layout) {
+      return;
+    }
+    set((state) => ({
+      chiSquareOptions: { ...state.chiSquareOptions, bar_plot_layout: layout },
+    }));
+    void get().runChiSquareAnalysis();
+  },
+
+  runChiSquareAnalysis: () => {
+    const { activeDatasetId, chiSquareRowVar, chiSquareColVar, chiSquareOptions } =
+      get();
+    const req =
+      activeDatasetId &&
+      chiSquareRowVar &&
+      chiSquareColVar &&
+      chiSquareRowVar !== chiSquareColVar
+        ? {
+            dataset_id: activeDatasetId,
+            row_var: chiSquareRowVar,
+            col_var: chiSquareColVar,
+            options: chiSquareOptions,
+          }
+        : null;
+    return executeAnalysis(
+      "chi_square",
+      set,
+      () => ({ isChiSquareRunning: true, chiSquareError: null }),
+      (chiSquareResult, chiSquareError) => ({
+        chiSquareResult,
+        isChiSquareRunning: false,
+        chiSquareError,
+      }),
+      req,
+      chiSquareRowVar && chiSquareRowVar === chiSquareColVar
+        ? "Rows and columns must be different variables."
+        : null,
+      runChiSquare,
+      "Chi-square analysis failed.",
+    );
+  },
+
   runActiveAnalysis: async () => {
     const active = get().activeAnalysis;
     if (active === "independent_ttest") {
@@ -1231,6 +1410,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       paired_ttest: get().runPairedAnalysis,
       one_sample_ttest: get().runOneSampleAnalysis,
       correlation_matrix: get().runCorrelationAnalysis,
+      chi_square: get().runChiSquareAnalysis,
     };
     await runners[active]();
   },
@@ -1328,6 +1508,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       pairedOptions: { ...DEFAULT_PAIRED_OPTIONS },
       oneSampleOptions: { ...DEFAULT_ONE_SAMPLE_OPTIONS },
       correlationOptions: { ...DEFAULT_CORRELATION_OPTIONS },
+      chiSquareOptions: { ...DEFAULT_CHI_SQUARE_OPTIONS },
     });
   },
 }));

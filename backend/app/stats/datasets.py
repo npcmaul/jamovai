@@ -299,6 +299,7 @@ class DatasetRegistry:
         for dataset_id, filename in (
             ("study_scores", "study_scores.csv"),
             ("study_habits", "study_habits.csv"),
+            ("course_outcomes", "course_outcomes.csv"),
         ):
             path = self._data_dir / filename
             if not path.exists():

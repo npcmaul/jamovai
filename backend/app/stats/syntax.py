@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.schemas.anova import OneWayAnovaOptions
+from app.schemas.chi_square import ChiSquareOptions
 from app.schemas.correlation import CorrelationMatrixOptions
 from app.schemas.descriptives import DescriptivesOptions
 from app.schemas.one_sample_ttest import OneSampleTTestOptions
@@ -985,4 +986,111 @@ def generate_correlation_syntax(
                 "        print_metric("
                 f"{label!r}, max(-1.0, min(1.0, float(res.statistic))), float(res.pvalue))",
             ])
+    return "\n".join(lines) + "\n"
+
+
+def generate_chi_square_syntax(
+    *, dataset_name: str, row_var: str, col_var: str,
+    row_is_numeric: bool, col_is_numeric: bool, options: ChiSquareOptions,
+    column_renames: dict[str, str] | None = None, variable_labels: dict[str, str] | None = None,
+    value_labels: dict[str, dict[str, str]] | None = None,
+    measure_types: dict[str, str] | None = None,
+) -> str:
+    row_label = (variable_labels or {}).get(row_var, row_var)
+    col_label = (variable_labels or {}).get(col_var, col_var)
+    metadata_lines = _metadata_header_lines(
+        variable_labels=variable_labels, value_labels=value_labels, measure_types=measure_types
+    )
+    lines: list[str] = [
+        "# JamovAI - Reproducible Contingency Tables / Chi-Square (Python)",
+        "import csv", "import math", "import sys", "import numpy as np", "from scipy import stats",
+        "", f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
+        f"ROW_VAR, COL_VAR = {row_var!r}, {col_var!r}",
+        f"ROW_LABEL, COL_LABEL = {row_label!r}, {col_label!r}",
+        f"ROW_IS_NUMERIC, COL_IS_NUMERIC = {row_is_numeric!r}, {col_is_numeric!r}",
+        *metadata_lines, "", *_csv_preamble_lines("False", column_renames=column_renames), "",
+        "def cat_key(raw, is_num):",
+        "    if is_missing(raw):",
+        "        return ''",
+        "    if not is_num:",
+        "        return raw.strip()",
+        "    if (num := to_number(raw)) is None:",
+        "        return ''",
+        "    return '0' if num == 0.0 else (str(int(num)) if num.is_integer() else repr(num))",
+        "", "counts = {}",
+        "for r in rows:",
+        "    rk = cat_key(r.get(ROW_VAR), ROW_IS_NUMERIC)",
+        "    ck = cat_key(r.get(COL_VAR), COL_IS_NUMERIC)",
+        "    if rk and ck: counts[(rk, ck)] = counts.get((rk, ck), 0) + 1",
+        "row_lvls, col_lvls = sorted({k[0] for k in counts}), sorted({k[1] for k in counts})",
+        "observed = np.array(",
+        "    [[counts.get((r, c), 0) for c in col_lvls] for r in row_lvls], dtype=np.int64",
+        ")",
+        "expected, is_2x2 = stats.contingency.expected_freq(observed), observed.shape == (2, 2)",
+        "grand = int(observed.sum())",
+        "row_tot, col_tot = observed.sum(axis=1), observed.sum(axis=0)",
+        "print(f'Contingency Tables: {ROW_LABEL} x {COL_LABEL} (N={grand})')",
+        "for ri, r_lvl in enumerate(row_lvls):",
+        "    rt, parts = int(row_tot[ri]), []",
+        "    for ci, c_lvl in enumerate(col_lvls):",
+        "        obs, exp = int(observed[ri, ci]), float(expected[ri, ci])",
+        "        cell = [f'{c_lvl}={obs}']",
+    ]
+    cell_flags = (
+        (options.expected_counts, "        cell.append(f'exp={exp:.2f}')"),
+        (options.row_percentages, "        cell.append(f'row={100.0 * obs / rt:.1f}%')"),
+        (
+            options.col_percentages,
+            "        cell.append(f'col={100.0 * obs / int(col_tot[ci]):.1f}%')",
+        ),
+        (options.total_percentages, "        cell.append(f'tot={100.0 * obs / grand:.1f}%')"),
+    )
+    lines.extend(stmt for enabled, stmt in cell_flags if enabled)
+    lines.extend([
+        "        parts.append(' '.join(cell))",
+        "    print(f'  {r_lvl}: ' + ', '.join(parts) + f' | Total={rt}')",
+    ])
+    if options.chi_squared:
+        lines += [
+            "c2 = stats.chi2_contingency(observed, correction=False)",
+            "print(f'Chi-squared: chi2={c2.statistic:.4f}, df={c2.dof}, p={c2.pvalue:.5f}')",
+        ]
+    if options.continuity_correction:
+        lines += [
+            "if is_2x2:",
+            "    yc = stats.chi2_contingency(observed, correction=True)",
+            "    print(f'Continuity correction: chi2={yc.statistic:.4f}, '",
+            "          f'df={yc.dof}, p={yc.pvalue:.5f}')",
+            "else: print('Continuity correction: available for 2x2 tables only')",
+        ]
+    if options.likelihood_ratio:
+        lines += [
+            "lr = stats.chi2_contingency(observed, correction=False, lambda_='log-likelihood')",
+            "print(f'Likelihood ratio: G={lr.statistic:.4f}, df={lr.dof}, p={lr.pvalue:.5f}')",
+        ]
+    if options.fisher_exact:
+        lines.extend([
+            "if is_2x2:",
+            "    fe = stats.fisher_exact(observed, alternative='two-sided')",
+            "    print(\"Fisher's exact test: p=%.5f\" % fe.pvalue)",
+            "else: print(\"Fisher's exact test: available for 2x2 tables only\")",
+        ])
+    if options.phi_cramers_v or options.contingency_coefficient:
+        lines.append("p_chi = float(stats.chi2_contingency(observed, correction=False).statistic)")
+        if options.phi_cramers_v:
+            lines.extend([
+                "if is_2x2: print(f'Phi: {math.sqrt(p_chi / grand):.4f}')",
+                "cv = float(stats.contingency.association(observed, method='cramer'))",
+                "print(\"Cramer's V: %.4f\" % cv)",
+            ])
+        if options.contingency_coefficient:
+            lines.extend([
+                "cc = math.sqrt(p_chi / (p_chi + grand))",
+                "print(f'Contingency coefficient: {cc:.4f}')",
+            ])
+    lines.extend([
+        "b5, min_e = int(np.sum(expected < 5.0)), float(np.min(expected))",
+        "if (100.0 * b5 / int(expected.size)) > 20.0 or min_e < 1.0:",
+        "    print(f'Cochran check: {b5}/{int(expected.size)} expected < 5 (min={min_e:.2f})')",
+    ])
     return "\n".join(lines) + "\n"

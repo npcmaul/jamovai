@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
@@ -12,6 +13,7 @@ from app.explain.cache import StaticConceptCache
 from app.explain.service import handle_explain_websocket
 from app.llm.client import LLMClient, OpenAICompatibleLLMClient
 from app.schemas.anova import OneWayAnovaRequest, OneWayAnovaResponse
+from app.schemas.chi_square import ChiSquareRequest, ChiSquareResponse
 from app.schemas.correlation import CorrelationMatrixRequest, CorrelationMatrixResponse
 from app.schemas.dataset import (
     DatasetCellUpdateRequest,
@@ -31,7 +33,7 @@ from app.schemas.settings import (
     SettingsUpdateRequest,
 )
 from app.schemas.stats import IndependentTTestRequest, IndependentTTestResponse
-from app.stats.datasets import MAX_PREVIEW_ROWS, DatasetRegistry
+from app.stats.datasets import MAX_PREVIEW_ROWS, DatasetRecord, DatasetRegistry
 from app.stats.engine import SciPyStatsEngine, StatsEngine
 from app.tts.base import TTSProvider
 from app.tts.router import TTSProviderRouter
@@ -146,81 +148,48 @@ def create_app(
 
         return record.preview(limit=MAX_PREVIEW_ROWS)
 
+    def _run_analysis[T](dataset_id: str, runner: Callable[[DatasetRecord], T]) -> T:
+        record = registry.get(dataset_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+        try:
+            return runner(record)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     @app.post("/api/analyze/independent-ttest", response_model=IndependentTTestResponse)
     def analyze_independent_ttest(
         payload: IndependentTTestRequest,
     ) -> IndependentTTestResponse:
-        record = registry.get(payload.dataset_id)
-        if record is None:
-            raise HTTPException(
-                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
-            )
-        try:
-            return engine.run_independent_ttest(record, payload)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _run_analysis(payload.dataset_id, lambda r: engine.run_independent_ttest(r, payload))
 
     @app.post("/api/analyze/descriptives", response_model=DescriptivesResponse)
     def analyze_descriptives(payload: DescriptivesRequest) -> DescriptivesResponse:
-        record = registry.get(payload.dataset_id)
-        if record is None:
-            raise HTTPException(
-                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
-            )
-        try:
-            return engine.run_descriptives(record, payload)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _run_analysis(payload.dataset_id, lambda r: engine.run_descriptives(r, payload))
 
     @app.post("/api/analyze/one-way-anova", response_model=OneWayAnovaResponse)
     def analyze_one_way_anova(payload: OneWayAnovaRequest) -> OneWayAnovaResponse:
-        record = registry.get(payload.dataset_id)
-        if record is None:
-            raise HTTPException(
-                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
-            )
-        try:
-            return engine.run_one_way_anova(record, payload)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _run_analysis(payload.dataset_id, lambda r: engine.run_one_way_anova(r, payload))
 
     @app.post("/api/analyze/paired-ttest", response_model=PairedTTestResponse)
     def analyze_paired_ttest(payload: PairedTTestRequest) -> PairedTTestResponse:
-        record = registry.get(payload.dataset_id)
-        if record is None:
-            raise HTTPException(
-                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
-            )
-        try:
-            return engine.run_paired_ttest(record, payload)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _run_analysis(payload.dataset_id, lambda r: engine.run_paired_ttest(r, payload))
 
     @app.post("/api/analyze/one-sample-ttest", response_model=OneSampleTTestResponse)
     def analyze_one_sample_ttest(payload: OneSampleTTestRequest) -> OneSampleTTestResponse:
-        record = registry.get(payload.dataset_id)
-        if record is None:
-            raise HTTPException(
-                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
-            )
-        try:
-            return engine.run_one_sample_ttest(record, payload)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _run_analysis(payload.dataset_id, lambda r: engine.run_one_sample_ttest(r, payload))
 
     @app.post("/api/analyze/correlation-matrix", response_model=CorrelationMatrixResponse)
     def analyze_correlation_matrix(
         payload: CorrelationMatrixRequest,
     ) -> CorrelationMatrixResponse:
-        record = registry.get(payload.dataset_id)
-        if record is None:
-            raise HTTPException(
-                status_code=404, detail=f"Dataset '{payload.dataset_id}' not found."
-            )
-        try:
-            return engine.run_correlation_matrix(record, payload)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _run_analysis(
+            payload.dataset_id, lambda r: engine.run_correlation_matrix(r, payload)
+        )
+
+    @app.post("/api/analyze/chi-square", response_model=ChiSquareResponse)
+    def analyze_chi_square(payload: ChiSquareRequest) -> ChiSquareResponse:
+        return _run_analysis(payload.dataset_id, lambda r: engine.run_chi_square(r, payload))
 
     def _require_dev_settings_enabled() -> None:
         if not settings.is_dev_settings_enabled():
