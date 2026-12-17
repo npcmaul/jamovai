@@ -74,34 +74,141 @@ CORRELATION_RULE = (
     "Remind the learner that correlation does not prove causation."
 )
 
+CHI_SQUARE_RULE = (
+    "CONTINGENCY TABLES CONTEXT: The clicked element belongs to a two-way Contingency Tables "
+    "chi-square analysis across categorical variables. Never mention t-tests, ANOVA, Welch's F, "
+    "Levene's test, Shapiro-Wilk, Cohen's d, or group means, and never ask for raw rows or cells "
+    "withheld for n < 2. Read live aggregate numbers from results_summary (chi_stat, chi_df, "
+    "chi_p, chi_fisher_p, chi_phi, chi_cramers_v, chi_contingency_c, chi_cell_observed, "
+    "chi_cell_expected, chi_cell_row_pct, chi_cell_col_pct, chi_cell_total_pct), diagnostics, and "
+    "target.value when present. Remind the learner that association does not prove causation."
+)
+
+_CONTEXT_RULES = {
+    "descriptives": DESCRIPTIVES_RULE,
+    "paired_ttest": PAIRED_RULE,
+    "one_sample_ttest": ONE_SAMPLE_RULE,
+    "correlation_matrix": CORRELATION_RULE,
+    "chi_square": CHI_SQUARE_RULE,
+    "one_way_anova": ANOVA_RULE,
+}
+_TECH_RULES = {
+    "descriptives": (
+        "Step up in technical precision beyond previous_explanation. Include the exact "
+        "definition or formula of the clicked statistic, its sensitivity to outliers and "
+        "skew, and how sample size affects it, using the JSON."
+    ),
+    "paired_ttest": (
+        "Step up in technical precision beyond previous_explanation. Include the mean and "
+        "standard deviation of the within-row differences, the paired degrees of freedom "
+        "(n minus 1), the standard error of the mean difference, the t ratio, the 95 percent "
+        "confidence interval, and Cohen's d_z."
+    ),
+    "one_sample_ttest": (
+        "Step up in technical precision beyond previous_explanation. Include the sample "
+        "mean minus the test value, the one-sample degrees of freedom (n minus 1), the "
+        "standard error of the mean, the t ratio, the 95 percent confidence interval, "
+        "and Cohen's d."
+    ),
+    "correlation_matrix": (
+        "Step up in technical precision beyond previous_explanation. Explain pairwise complete "
+        "deletion, Pearson linear association versus Spearman/Kendall monotonic rank "
+        "association, Fisher-z 95% CI requirements (n >= 4 and |r| < 1), and correlation "
+        "versus causation using the JSON."
+    ),
+    "chi_square": (
+        "Step up in technical precision beyond previous_explanation. Explain marginal expected "
+        "counts (row_total * col_total / N), (r - 1)(c - 1) degrees of freedom, Cochran's "
+        "minimum-expected rule, Fisher's exact hypergeometric check for 2x2 tables, and Phi, "
+        "Cramer's V, and Contingency C using the JSON."
+    ),
+    "one_way_anova": (
+        "Step up in technical precision beyond previous_explanation. Include the F ratio's "
+        "between-group and within-group mean squares, numerator and denominator degrees of "
+        "freedom, eta-squared versus omega-squared bias, and Welch's F when spreads differ."
+    ),
+}
+_DEFAULT_TECH_RULE = (
+    "Step up in technical precision beyond previous_explanation. Include exact test "
+    "mechanics, assumption trade-offs, degrees of freedom (Welch-Satterthwaite vs "
+    "pooled), standard error behavior, and effect-size interpretation using the JSON."
+)
+_TIER_RULES = {
+    "understand": (
+        "COMPREHENSION TIER (UNDERSTAND): The learner understood the previous explanation. "
+        "Refine it with concise deeper statistical mechanics or next practical action "
+        "grounded in previous_explanation and the active numbers."
+    ),
+    "partial": (
+        "COMPREHENSION TIER (PARTIAL): The learner understood part of the explanation. Keep "
+        "the core idea, replace confusing terms with plain language, and add one concrete "
+        "everyday analogy anchored to the active averages."
+    ),
+    "confused": (
+        "COMPREHENSION TIER (CONFUSED): The learner did not understand. Rewrite completely "
+        "in plain everyday English with zero technical jargon, very short sentences, and a "
+        "simple real-world comparison."
+    ),
+}
+_NORMALITY_NOTES: dict[str, tuple[str, str | None, str]] = {
+    "descriptives": (
+        "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly on one side instead of "
+        "making a smooth hill, so remind the child that the middle score is a safer typical pick.",
+        "ACTIVE SHAPE NOTE: The scores do not form an even bell shape, so the middle "
+        "score is a steadier typical value than the average.",
+        "ACTIVE NORMALITY NOTE: at least one Shapiro-Wilk result is below .05 "
+        "(shapiro_p_min={p}). When the clicked element is a Shapiro-Wilk, mean, or spread "
+        "statistic, mention in plain words that the scores depart from a bell shape and the "
+        "median and IQR may describe the group better.",
+    ),
+    "paired_ttest": (
+        "ACTIVE SHAPE NOTE (ELI5): The row-by-row changes pile up lopsidedly instead of "
+        "making a smooth hill, so mention trusting the typical change.",
+        None,
+        "ACTIVE NORMALITY NOTE: the Shapiro-Wilk result for the paired differences is "
+        "below .05 (shapiro_p={p}). Mention in plain words that the differences depart from a "
+        "bell shape.",
+    ),
+    "one_sample_ttest": (
+        "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly instead of making a "
+        "smooth hill, so mention treating the usual score as a rough guide.",
+        None,
+        "ACTIVE NORMALITY NOTE: the Shapiro-Wilk result for the sample is below .05 "
+        "(shapiro_p={p}). Mention in plain words that the values depart from a bell shape and "
+        "suggest a rank-based check such as Wilcoxon signed-rank when the sample is small.",
+    ),
+    "one_way_anova": (
+        "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly instead of making a "
+        "smooth hill, so mention checking the team ranking without assuming a neat shape.",
+        None,
+        "ACTIVE NORMALITY NOTE: at least one Shapiro-Wilk result is below .05 "
+        "(shapiro_p_min={p}). Mention in plain words that the scores depart from a bell shape "
+        "and suggest a Kruskal-Wallis check as a shape-free alternative.",
+    ),
+    "independent_ttest": (
+        "ACTIVE SHAPE ALERT (ELI5): The scores pile up lopsidedly on one side instead of "
+        "making a smooth hill, so mention trying a simple order check.",
+        None,
+        "ACTIVE NORMALITY ALERT: normality_violated is TRUE "
+        "(shapiro_p_min={p}). Mention this normality departure and suggest verifying with "
+        "Mann-Whitney U.",
+    ),
+}
+
 
 def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
     """Build compact (system_prompt, user_prompt) using ONLY structured summary stats."""
     is_eli5 = (
-        payload.comprehension_tier == "confused"
-        and payload.refinement_direction == "simpler"
+        payload.comprehension_tier == "confused" and payload.refinement_direction == "simpler"
     ) or (payload.refinement_direction == "simpler" and payload.revision_step >= 2)
-
-    is_descriptives = payload.analysis is not None and payload.analysis.test_id == "descriptives"
-    is_anova = payload.analysis is not None and payload.analysis.test_id == "one_way_anova"
-    is_paired = payload.analysis is not None and payload.analysis.test_id == "paired_ttest"
-    is_one_sample = (
-        payload.analysis is not None and payload.analysis.test_id == "one_sample_ttest"
-    )
-    is_correlation = (
-        payload.analysis is not None and payload.analysis.test_id == "correlation_matrix"
-    )
-
+    test_id = payload.analysis.test_id if payload.analysis is not None else None
     is_simplifying = (
         is_eli5
         or payload.comprehension_tier in {"confused", "partial"}
         or payload.refinement_direction == "simpler"
     )
 
-    directives: list[str] = []
-    if is_eli5:
-        directives.append(ELI5_MODE_RULE)
-
+    directives: list[str] = [ELI5_MODE_RULE] if is_eli5 else []
     directives.extend(
         [
             "You are JamovAI, a concise statistical tutor speaking directly to a learner.",
@@ -113,17 +220,9 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         ]
     )
 
-    if is_descriptives:
-        directives.append(DESCRIPTIVES_RULE)
-    elif is_paired:
-        directives.append(PAIRED_RULE)
-    elif is_one_sample:
-        directives.append(ONE_SAMPLE_RULE)
-    elif is_correlation:
-        directives.append(CORRELATION_RULE)
-    elif is_anova:
-        directives.append(ANOVA_RULE)
-        if is_eli5:
+    if test_id in _CONTEXT_RULES:
+        directives.append(_CONTEXT_RULES[test_id])
+        if test_id == "one_way_anova" and is_eli5:
             directives.append(
                 "Kid-friendly ANOVA rule: if the teams spread out unevenly, simply say to trust "
                 "the fairer overall check instead of the classic one."
@@ -159,79 +258,20 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             "and briefly explain what this element measures once data is loaded."
         )
 
-    if payload.comprehension_tier == "understand":
-        directives.append(
-            "COMPREHENSION TIER (UNDERSTAND): The learner understood the previous explanation. "
-            "Refine it with concise deeper statistical mechanics or next practical action "
-            "grounded in previous_explanation and the active numbers."
-        )
-    elif payload.comprehension_tier == "partial":
-        directives.append(
-            "COMPREHENSION TIER (PARTIAL): The learner understood part of the explanation. Keep "
-            "the core idea, replace confusing terms with plain language, and add one concrete "
-            "everyday analogy anchored to the active averages."
-        )
-    elif payload.comprehension_tier == "confused":
-        directives.append(
-            "COMPREHENSION TIER (CONFUSED): The learner did not understand. Rewrite completely "
-            "in plain everyday English with zero technical jargon, very short sentences, and a "
-            "simple real-world comparison."
-        )
-
+    if payload.comprehension_tier in _TIER_RULES:
+        directives.append(_TIER_RULES[payload.comprehension_tier])
     if is_simplifying and not is_eli5:
         directives.append(FORBIDDEN_SIMPLE_JARGON_RULE)
-
     if payload.refinement_direction == "simpler":
         directives.append(
             f"REFINEMENT DIRECTION (SIMPLER, revision_step={payload.revision_step}): "
             "Step down noticeably further in simplicity than previous_explanation. "
             "Keep the entire reply under 45 words and use a fresh everyday analogy."
         )
-
-    if payload.refinement_direction == "technical" and is_descriptives:
-        directives.append(
-            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
-            "Step up in technical precision beyond previous_explanation. Include the exact "
-            "definition or formula of the clicked statistic, its sensitivity to outliers and "
-            "skew, and how sample size affects it, using the JSON."
-        )
-    elif payload.refinement_direction == "technical" and is_paired:
-        directives.append(
-            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
-            "Step up in technical precision beyond previous_explanation. Include the mean and "
-            "standard deviation of the within-row differences, the paired degrees of freedom "
-            "(n minus 1), the standard error of the mean difference, the t ratio, the 95 percent "
-            "confidence interval, and Cohen's d_z."
-        )
-    elif payload.refinement_direction == "technical" and is_one_sample:
-        directives.append(
-            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
-            "Step up in technical precision beyond previous_explanation. Include the sample "
-            "mean minus the test value, the one-sample degrees of freedom (n minus 1), the "
-            "standard error of the mean, the t ratio, the 95 percent confidence interval, "
-            "and Cohen's d."
-        )
-    elif payload.refinement_direction == "technical" and is_correlation:
-        directives.append(
-            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
-            "Step up in technical precision beyond previous_explanation. Explain pairwise complete "
-            "deletion, Pearson linear association versus Spearman/Kendall monotonic rank "
-            "association, Fisher-z 95% CI requirements (n >= 4 and |r| < 1), and correlation "
-            "versus causation using the JSON."
-        )
-    elif payload.refinement_direction == "technical" and is_anova:
-        directives.append(
-            f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
-            "Step up in technical precision beyond previous_explanation. Include the F ratio's "
-            "between-group and within-group mean squares, numerator and denominator degrees of "
-            "freedom, eta-squared versus omega-squared bias, and Welch's F when spreads differ."
-        )
     elif payload.refinement_direction == "technical":
         directives.append(
             f"REFINEMENT DIRECTION (TECHNICAL, revision_step={payload.revision_step}): "
-            "Step up in technical precision beyond previous_explanation. Include exact test "
-            "mechanics, assumption trade-offs, degrees of freedom (Welch-Satterthwaite vs "
-            "pooled), standard error behavior, and effect-size interpretation using the JSON."
+            f"{_TECH_RULES.get(test_id or '', _DEFAULT_TECH_RULE)}"
         )
 
     if payload.previous_explanation:
@@ -240,9 +280,10 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             "clarity or technical depth according to comprehension_tier and refinement_direction."
         )
 
+    diag = payload.diagnostics
     if (
-        payload.diagnostics is not None
-        and payload.diagnostics.equal_variance_violated is True
+        diag is not None
+        and diag.equal_variance_violated is True
         and (
             payload.target.id.startswith("ttest.results.student.")
             or payload.target.id.startswith("ttest.assumptions.levene")
@@ -263,103 +304,44 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         else:
             directives.append(
                 "ACTIVE DIAGNOSTIC ALERT: equal_variance_violated is TRUE for this analysis "
-                f"(levene_p={payload.diagnostics.levene_p}). You MUST explicitly warn about the "
+                f"(levene_p={diag.levene_p}). You MUST explicitly warn about the "
                 "Levene variance violation, contrast the group standard deviations, and direct "
                 "the user to Welch's t-test values from results_summary."
             )
 
-    if (
-        payload.diagnostics is not None
-        and payload.diagnostics.normality_violated is True
-        and is_descriptives
-    ):
+    if diag is not None and diag.chi_cochran_violated is True and test_id == "chi_square":
+        is_2x2 = bool(
+            payload.results_summary
+            and payload.results_summary.chi_n_rows == 2
+            and payload.results_summary.chi_n_cols == 2
+        )
         if is_eli5:
             directives.append(
-                "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly on one side instead of "
-                "making a smooth hill, so remind the child that the middle score is a safer "
-                "typical pick."
+                "ACTIVE COCHRAN NOTE (ELI5): Some boxes expect very few items, so suggest the "
+                "extra-careful exact check when the table is two by two."
             )
-        elif is_simplifying:
+        elif is_2x2:
             directives.append(
-                "ACTIVE SHAPE NOTE: The scores do not form an even bell shape, so the middle "
-                "score is a steadier typical value than the average."
+                "ACTIVE COCHRAN ALERT: Cochran's rule is violated on this 2x2 table "
+                f"(cells_below_5={diag.chi_cells_below_5}, min_expected={diag.chi_min_expected}). "
+                "Direct the learner to Fisher's exact test in results_summary.chi_fisher_p."
             )
         else:
             directives.append(
-                "ACTIVE NORMALITY NOTE: at least one Shapiro-Wilk result is below .05 "
-                f"(shapiro_p_min={payload.diagnostics.shapiro_p_min}). When the clicked element is "
-                "a Shapiro-Wilk, mean, or spread statistic, mention in plain words that the "
-                "scores depart from a bell shape and the median and IQR may describe the group "
-                "better."
+                "ACTIVE COCHRAN ALERT: Cochran's rule is violated "
+                f"(cells_below_5={diag.chi_cells_below_5}, min_expected={diag.chi_min_expected}). "
+                "Caution that the asymptotic chi-square approximation may be unreliable."
             )
-    elif (
-        payload.diagnostics is not None
-        and payload.diagnostics.normality_violated is True
-        and is_paired
-    ):
-        if is_eli5:
-            directives.append(
-                "ACTIVE SHAPE NOTE (ELI5): The row-by-row changes pile up lopsidedly instead of "
-                "making a smooth hill, so mention trusting the typical change."
-            )
-        else:
-            directives.append(
-                "ACTIVE NORMALITY NOTE: the Shapiro-Wilk result for the paired differences is "
-                f"below .05 (shapiro_p={payload.diagnostics.shapiro_p_min}). Mention in plain "
-                "words that the differences depart from a bell shape."
-            )
-    elif (
-        payload.diagnostics is not None
-        and payload.diagnostics.normality_violated is True
-        and is_one_sample
-    ):
-        if is_eli5:
-            directives.append(
-                "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly instead of making a "
-                "smooth hill, so mention treating the usual score as a rough guide."
-            )
-        else:
-            directives.append(
-                "ACTIVE NORMALITY NOTE: the Shapiro-Wilk result for the sample is below .05 "
-                f"(shapiro_p={payload.diagnostics.shapiro_p_min}). Mention in plain words that "
-                "the values depart from a bell shape and suggest a rank-based check such as "
-                "Wilcoxon signed-rank when the sample is small."
-            )
-    elif (
-        payload.diagnostics is not None
-        and payload.diagnostics.normality_violated is True
-        and is_anova
-    ):
-        if is_eli5:
-            directives.append(
-                "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly instead of making a "
-                "smooth hill, so mention checking the team ranking without assuming a neat shape."
-            )
-        else:
-            directives.append(
-                "ACTIVE NORMALITY NOTE: at least one Shapiro-Wilk result is below .05 "
-                f"(shapiro_p_min={payload.diagnostics.shapiro_p_min}). Mention in plain words "
-                "that the scores depart from a bell shape and suggest a Kruskal-Wallis check as "
-                "a shape-free alternative."
-            )
-    elif (
-        payload.diagnostics is not None
-        and payload.diagnostics.normality_violated is True
-        and not is_correlation
-    ):
-        if is_eli5:
-            directives.append(
-                "ACTIVE SHAPE ALERT (ELI5): The scores pile up lopsidedly on one side instead of "
-                "making a smooth hill, so mention trying a simple order check."
-            )
-        else:
-            directives.append(
-                "ACTIVE NORMALITY ALERT: normality_violated is TRUE "
-                f"(shapiro_p_min={payload.diagnostics.shapiro_p_min}). Mention this normality "
-                "departure and suggest verifying with Mann-Whitney U."
-            )
-
-    system_prompt = "\n".join(directives)
+    elif diag is not None and diag.normality_violated is True:
+        norm_entry = _NORMALITY_NOTES.get(test_id or "independent_ttest")
+        if norm_entry is not None:
+            eli5_note, simple_note, std_tmpl = norm_entry
+            if is_eli5:
+                directives.append(eli5_note)
+            elif is_simplifying and simple_note is not None:
+                directives.append(simple_note)
+            else:
+                directives.append(std_tmpl.format(p=diag.shapiro_p_min))
 
     context_json = payload.model_dump_json(exclude_none=True)
     user_prompt = (
@@ -370,5 +352,4 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         f"for a {payload.user_level} learner using this structured analysis context:\n"
         f"{context_json}"
     )
-
-    return system_prompt, user_prompt
+    return "\n".join(directives), user_prompt

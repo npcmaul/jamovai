@@ -56,6 +56,7 @@ class ExplainAnalysisSummary(BaseModel):
         "paired_ttest",
         "one_sample_ttest",
         "correlation_matrix",
+        "chi_square",
     ] = "independent_ttest"
     dependent_var: str
     grouping_var: str = ""
@@ -73,7 +74,13 @@ class ExplainDiagnosticsSummary(BaseModel):
     equal_variance_violated: bool | None = None
     shapiro_p_min: float | None = None
     normality_violated: bool | None = None
-    recommended_test: Literal["student", "welch", "fisher"] | None = None
+    recommended_test: Literal[
+        "student", "welch", "fisher", "pearson_chi2", "fisher_exact"
+    ] | None = None
+    chi_min_expected: float | None = None
+    chi_cells_below_5: int | None = None
+    chi_total_cells: int | None = None
+    chi_cochran_violated: bool | None = None
 
 
 class ExplainResultsSummary(BaseModel):
@@ -122,6 +129,27 @@ class ExplainResultsSummary(BaseModel):
     corr_sig_count: int | None = None
     corr_strongest_pair: str | None = None
     corr_strongest_r: float | None = None
+    chi_test_key: Literal[
+        "pearson", "continuity_correction", "likelihood_ratio", "fisher_exact"
+    ] | None = None
+    chi_stat: float | None = None
+    chi_df: int | None = None
+    chi_p: float | None = None
+    chi_fisher_p: float | None = None
+    chi_phi: float | None = None
+    chi_cramers_v: float | None = None
+    chi_contingency_c: float | None = None
+    chi_n_rows: int | None = None
+    chi_n_cols: int | None = None
+    chi_cell_row: str | None = None
+    chi_cell_col: str | None = None
+    chi_cell_observed: int | None = Field(default=None, ge=2)
+    chi_cell_expected: float | None = None
+    chi_cell_row_pct: float | None = None
+    chi_cell_col_pct: float | None = None
+    chi_cell_total_pct: float | None = None
+    chi_bar_mode: Literal["counts", "row_percent"] | None = None
+    chi_bar_layout: Literal["grouped", "stacked"] | None = None
 
 
 class ExplainContextPayload(BaseModel):

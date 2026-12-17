@@ -62,15 +62,32 @@ export function SyntaxPreviewButton({
   );
 }
 
-export function AnalysisNotes({ notes }: { notes: string[] }) {
+export function AnalysisNotes({
+  notes, explainId, explainKind = "diagnostic_badge", explainParent, explainValue,
+}: {
+  notes: string[]; explainId?: string; explainKind?: "diagnostic_badge" | "ui_text";
+  explainParent?: string; explainValue?: string;
+}) {
+  const activeTarget = useExplainStore((s) => s.activeTarget);
   if (notes.length === 0) return null;
   return (
     <section className="space-y-1">
       <h3 className="text-sm font-semibold">Notes</h3>
       <ul style={{ color: "var(--ink-muted)" }} className="list-disc space-y-1 pl-5 text-[11px]">
-        {notes.map((note) => (
-          <li key={note}>{note}</li>
-        ))}
+        {notes.map((note) => {
+          const label = note.slice(0, 120);
+          return (
+            <li
+              key={note}
+              data-explain-id={explainId} data-explain-kind={explainId ? explainKind : undefined}
+              data-explain-label={explainId ? label : undefined} data-explain-parent={explainId ? explainParent : undefined}
+              data-explain-value={explainId ? explainValue : undefined}
+              data-explain-active={explainId && activeTarget?.id === explainId && activeTarget?.label === label ? "true" : undefined}
+            >
+              {note}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

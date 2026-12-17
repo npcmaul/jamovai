@@ -36,7 +36,8 @@ export interface ExplainAnalysisSummary {
     | "one_way_anova"
     | "paired_ttest"
     | "one_sample_ttest"
-    | "correlation_matrix";
+    | "correlation_matrix"
+    | "chi_square";
   dependent_var: string;
   grouping_var: string;
   group_order: string[];
@@ -51,7 +52,11 @@ export interface ExplainDiagnosticsSummary {
   equal_variance_violated?: boolean | null;
   shapiro_p_min?: number | null;
   normality_violated?: boolean | null;
-  recommended_test?: "student" | "welch" | "fisher" | null;
+  recommended_test?: "student" | "welch" | "fisher" | "pearson_chi2" | "fisher_exact" | null;
+  chi_min_expected?: number | null;
+  chi_cells_below_5?: number | null;
+  chi_total_cells?: number | null;
+  chi_cochran_violated?: boolean | null;
 }
 
 export interface ExplainResultsSummary {
@@ -98,6 +103,25 @@ export interface ExplainResultsSummary {
   corr_sig_count?: number | null;
   corr_strongest_pair?: string | null;
   corr_strongest_r?: number | null;
+  chi_test_key?: "pearson" | "continuity_correction" | "likelihood_ratio" | "fisher_exact" | null;
+  chi_stat?: number | null;
+  chi_df?: number | null;
+  chi_p?: number | null;
+  chi_fisher_p?: number | null;
+  chi_phi?: number | null;
+  chi_cramers_v?: number | null;
+  chi_contingency_c?: number | null;
+  chi_n_rows?: number | null;
+  chi_n_cols?: number | null;
+  chi_cell_row?: string | null;
+  chi_cell_col?: string | null;
+  chi_cell_observed?: number | null;
+  chi_cell_expected?: number | null;
+  chi_cell_row_pct?: number | null;
+  chi_cell_col_pct?: number | null;
+  chi_cell_total_pct?: number | null;
+  chi_bar_mode?: "counts" | "row_percent" | null;
+  chi_bar_layout?: "grouped" | "stacked" | null;
 }
 
 export interface ExplainContextPayload {

@@ -1,64 +1,55 @@
-# Adversarial final re-review - Milestone 3 Slice 3.6.b (Frequencies -> Contingency Tables UI, APA Tables & Citrus Bar SVG)
+# Adversarial review - Milestone 3 Slice 3.6.c (Frequencies -> Contingency Tables Click-to-Explain)
 
 Verdict: **PASS**
 
-Audited `HEAD`: `3d94979e6cd8081b881898bc1029bcc94c815efb` (`feat/chi-square-ui`), fix commit `3d94979`.
-Base: `e1a49d1` (S3.6.a).
-Previous verdicts: `NEEDS_FIX` at `a952d23` (B1-B3), `NEEDS_FIX` at `291f17b` (B3 zero-height regression).
+Audited `HEAD`: `c59d4bfece2adee43861fa3e0357e6b69372aee1` (`feat/chi-square-explain`).
+Base: `origin/main` (`37615dbcb598656c6aa58d5f856e6df244196c62`).
 Reviewer: `@interrogator` (fresh-context cross-family audit).
 
-**Top Finding Fixed:** Restored `segBottom = layout === "grouped" ? TOP + PLOT_H : y(cumulative)` in `frontend/src/components/ChiSquareBarSVG.tsx:96` so stacked bar segments have positive heights flush from the baseline to `y(columnTotal)`, and replaced bounds-only checks with exact stack geometry assertions (`assertStackedColumns`) across counts and row-percent modes.
+**Top Finding Fixed:** First-pass `PASS` with zero blocking findings; verified all `37` emitted `chi_square.*` explain targets resolve to dedicated concepts (`0` generic fallback), singleton `observed < 2` masking holds across DOM/assembler/Pydantic, Cochran `2x2` vs `rxc` guidance is isolated from `normality_violated`, and net production footprint stays at `388` LoC (`<= 400`).
 
 ## Scope & Diff Footprint
 
-- Fix commit `3d94979`: `4` files, `+78 / -65`.
-  Production diff is strictly `+1 / -1` (net `0`) in `frontend/src/components/ChiSquareBarSVG.tsx`, tests `+24 / -14` in `frontend/tests/ChiSquare.test.tsx`, and the remaining lines are the prior review/gardening docs committed cleanly.
-- Cumulative `e1a49d1..3d94979`: `15` files, `+1548 / -29` (`backend/app` `+2 / -1`, `frontend/src` `+959 / -1`, tests `+528`, docs/review).
-- **Recorded Scope Exception:** `959` net production LoC (`frontend/src` `+958`, `backend/app` `+1`) exceeds the `<= 400` LoC guard and stays accepted as a formal exception for this single interlocked UI surface (options panel, APA tables, Citrus bar SVG, store wiring) with zero further production creep across both fix commits (`net 0` in `291f17b`, `net 0` in `3d94979`).
-- Zero `.github/workflows/` edits, zero added comments/docstrings, zero lint/type suppressions.
+- Cumulative `origin/main..c59d4bf`: `17` files changed, `+1618 / -424`.
+- Net production LoC (`backend/app` + `frontend/src`): **`388` net LoC** (`+804 / -416`), strictly within the `<= 400` slice limit with zero scope exception needed.
+- Zero `.github/workflows/` edits, zero added comments or docstrings, zero lint/type suppressions, and clean working tree before review doc updates.
+- `backend/tests/test_descriptives.py:595` updated the invalid `test_id` fixture from `"chi_square"` to `"unknown_test"` because `"chi_square"` is now an accepted `ExplainAnalysisSummary.test_id` literal (valid contract update, not test weakening).
 
-No production code was edited by this review; only `handoff/REVIEW.md`, `handoff/GARDENING_QUEUE.md`, `docs/ROADMAP.md`, and `docs/FEATURE_MAP.md` were updated.
+No production code was edited by this review; only `handoff/REVIEW.md`, `docs/ROADMAP.md`, and `docs/FEATURE_MAP.md` were updated.
 
-## Verification Artifacts (Independently Re-Run Sequentially at `3d94979`)
+## Verification Artifacts (Independently Re-Run Sequentially at `c59d4bf`)
 
 | Gate | Command | Result |
 |---|---|---|
-| Hygiene | `bash /home/maul/Projects/github/npcmaul/agent-stack/scripts/verify-hygiene.sh --base e1a49d1 .` | `PASS` (`5/5`: whitespace, sensitive files, anti-cheating, suppressions, raw secrets) |
-| Workflow / comment audit | `git diff e1a49d1..HEAD -- backend/app frontend/src` inspection | `PASS` (`0` workflow edits, `0` new comments/docstrings/suppressions) |
+| Hygiene | `bash /home/maul/Projects/github/npcmaul/agent-stack/scripts/verify-hygiene.sh --base origin/main .` | `PASS` (`5/5`: whitespace, sensitive files, anti-cheating, suppressions, raw secrets) |
+| Workflow / comment / port audit | `git diff origin/main..HEAD` inspection + `ss -tlnp` (`8015`, `5173`) | `PASS` (`0` workflow edits, `0` new comments/docstrings/suppressions, `0` stray smoke ports) |
 | Backend lint | `cd backend && .venv/bin/ruff check app tests` | `PASS` (`All checks passed!`) |
-| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`265 passed, 1 warning in 22.77s`; pre-existing StarletteDeprecationWarning only, `0 ResourceWarning`) |
+| Backend tests | `cd backend && .venv/bin/pytest -q -W error::ResourceWarning` | `PASS` (`268 passed, 1 warning in 25.32s`; pre-existing StarletteDeprecationWarning only, `0 ResourceWarning`) |
+| Adversarial explain probe | Python probe extracting frontend `chi_square.*` IDs vs `_CONCEPTS`, `PLAIN`/`ELI5` jargon & word count, Cochran `2x2` vs `3x2`, `normality_violated` isolation, TTS `p < .001` | `PASS` (`37/37` IDs resolved, `0` jargon hits, `0` Mann-Whitney leak, TTS `"p less than 0.001"`) |
 | Frontend types | `cd frontend && npx tsc --noEmit` | `PASS` (exit `0`) |
-| Frontend tests | `cd frontend && npx vitest run` | `PASS` (`19` files, `87` tests; `ChiSquare.test.tsx` `7/7`) |
-| Frontend build | `cd frontend && npm run build` | `PASS` (`1.37s`, pre-existing `>500 kB` chunk warning only) |
+| Frontend Chi-Square tests | `cd frontend && npx vitest run tests/ChiSquare.test.tsx` | `PASS` (`10/10`, `0` React `act(...)` stderr warnings) |
+| Frontend full tests | `cd frontend && npx vitest run` | `PASS` (`19` files, `90` tests) |
+| Frontend build | `cd frontend && npm run build` | `PASS` (`1.81s`, pre-existing `>500 kB` chunk warning only) |
 
-Live browser smoke was not run for this one-line geometry fix; verification rests on code inspection, mathematical trace of the SVG coordinate math, and the full Vitest/pytest/build/hygiene suites at `3d94979`.
+Live browser UI smoke was executed by `@poteto` on isolated ports `8015`/`5173` (verified stopped via `ss -tlnp`); independent audit re-ran all automated gates, the end-to-end FastAPI WebSocket `/ws/explain` test (`test_chi_square_ws_explain_end_to_end`), and the deterministic adversarial Python probe at `c59d4bf`.
 
-## Fix Verification (B1-B3)
+## Adversarial Audit Findings
 
-### B1 - Stale chi-square response aborted on dataset transitions: PASS (intact)
-
-- Untouched since verified `PASS` at `291f17b`; `"chi_square"` remains in `ALL_ANALYSES` (`workspaceStore.ts`) and the deferred-fetch stale-response regression test passes in `ChiSquare.test.tsx`.
-
-### B2 - Row-percent plot mode independent of cell toggle: PASS (intact)
-
-- Untouched since verified `PASS` at `291f17b`; `chi_square.py` computes `row_percent` whenever `row_percentages` or (`bar_plot and bar_plot_mode == "row_percent"`), `ChiSquarePane.tsx` passes `null` through without `?? 0`, and `ChiSquareBarSVG.tsx` skips null values cleanly.
-- Both backend (`test_bar_plot_row_percent_mode_computes_row_percent_without_cell_toggle`) and frontend (`never turns missing row percentages into zero-height bars`) regression tests pass.
-
-### B3 - Stacked bar geometry and row-percent total label: PASS (fixed)
-
-- `ChiSquareBarSVG.tsx:95-97` now computes `segTop = y(cumulative + value)` and `segBottom = y(cumulative)` before incrementing `cumulative += value` for `layout === "stacked"`, while leaving `layout === "grouped"` anchored at `TOP + PLOT_H` (`236`).
-- Verified analytically on `[[16, 14], [5, 25]]`:
-  - Stacked counts (`columnTotals = [21, 39]`, `scaleMax = 40`): column 0 segments span `[148, 236]` (`h = 88`) and `[120.5, 148]` (`h = 27.5`), total height `115.5`, top `120.5 = y(21)`, with total label `"21"`; column 1 segments span `[159, 236]` (`h = 77`) and `[21.5, 159]` (`h = 137.5`), total height `214.5`, top `21.5 = y(39)`, with total label `"39"`.
-  - Stacked row-percent (`values = [[53.3, 46.7], [16.7, 83.3]]`, `columnTotals = [70, 130]`, `scaleMax = 200`): column 0 spans `[177.37, 236]` + `[159, 177.37]`; column 1 spans `[184.63, 236]` + `[93, 184.63]`; zero `%` total labels rendered.
-- `ChiSquare.test.tsx` (`assertStackedColumns`) now enforces `height > 0` for every segment, `top >= 16`, baseline contact at `236`, flush segment stacking (`upperTop + upperHeight === baseTop`), stack top equal to `y(columnTotal)`, and total stacked height equal to `236 - expectedTop` for both stacked modes.
+- **Target parity & 5-depth grounding (`PASS`):** Direct extraction across `ChiSquareOptionsPanel.tsx`, `ChiSquarePane.tsx`, and `ChiSquareBarSVG.tsx` confirmed all `37` emitted `chi_square.*` IDs resolve via `_resolve_key` into the `18` concepts in `_CONCEPTS` with zero generic fallback.
+  All `5` depths (`0..4`) produce distinct text, ELI5 stays `<= 45` words with alternating analogies and zero forbidden jargon, `PLAIN` stays free of `FORBIDDEN_SIMPLE_JARGON_RULE` terms, and `p < .001` sanitizes cleanly to `"p less than 0.001"` for TTS.
+- **Cochran guidance & prompt isolation (`PASS`):** `prompts.py` dict consolidation preserves existing analysis prompt rules across all 7 analyses (`268/268` pytest).
+  Cochran violations direct `2x2` tables to Fisher's exact (`chi_fisher_p` or an instruction to enable it) and caution `rxc` tables on asymptotic chi-square reliability (`recommended_test: null`), while `normality_violated=True` never leaks Mann-Whitney onto `chi_square`.
+- **Singleton privacy & zero-raw-row boundary (`PASS`):** `ExplainResultsSummary.chi_cell_observed` enforces `Field(default=None, ge=2)` alongside `ConfigDict(extra="forbid")`; `contextAssembler.ts` nulls all `chi_cell_*` numeric fields when `observed < 2`; `ChiSquarePane.tsx` and `ChiSquareBarSVG.tsx` omit `data-explain-value` for sparse cells (`observed < 2`) across all 5 metrics, both bar modes, and sparse row/column/grand totals (`count < 2`).
+- **UX, refinements & S3.6.b micro-polish (`PASS`):** `Ctrl/Cmd+Click` guards prevent state mutation on swap, segmented mode/layout buttons, and controls; bar `<rect>` clicks activate only `chi_square.plot.bar` (not the enclosing `<figure>`); `explainStore.ts` preserves `[chi_cell_row, chi_cell_col]` across refinement steps; `fallback.py` dispatches `syntax.*` for all 7 analyses; and the prior React `act(...)` stderr warning in `ChiSquare.test.tsx` is gone.
 
 ## Non-Blocking Observations
 
-- `ChiSquare.test.tsx` logs a React `act(...)` stderr warning during `"swaps rows and columns, validates equal picks, and honours decoupled options"` (test still passes cleanly; worth tidying in S3.6.c or a gardening pass).
-- Existing non-blocking chart notes remain unchanged: stacked row-percent sums do not partition a column whole (false `%` total label is hidden), `niceScaleMax` with integer-rounded ticks can repeat labels on tiny percentage ranges, palette wraps after 8 row levels, and grouped bar width clamps to `2px` at `20x20`.
+- Synthetic partial payloads with `chi_n_rows=None` or `chi_n_cols=None` can interpolate `(NonexNone)` or `2xNone` in `backend/app/explain/chi_square_fallback.py:245,303` (unreachable from real `ChiSquareResponse`, where both dimensions are required integers `>= 2`).
+- `ChiSquarePane.tsx` tags every `AnalysisNotes` item with `chi_square.diagnostics.cochran`; if non-Cochran table notes later need distinct explanations, split by note kind in a future slice.
+- No new systemic anti-patterns observed; `handoff/GARDENING_QUEUE.md` remains unchanged.
 
 ## Verdict
 
-**PASS** at `3d94979e6cd8081b881898bc1029bcc94c815efb`.
-Updated `docs/ROADMAP.md` (`S3.6.b -> PASS`), `docs/FEATURE_MAP.md` (`Slice 3.6.b -> VERIFIED`), and `handoff/GARDENING_QUEUE.md` (stacked-bar geometry row -> `WEEDED`).
+**PASS** at `c59d4bfece2adee43861fa3e0357e6b69372aee1`.
+Updated `docs/ROADMAP.md` (`S3.6.c -> PASS`) and `docs/FEATURE_MAP.md` (`Slice 3.6.c -> VERIFIED`).
 Ready for `@poteto` to commit the review/status doc updates, present the 1-Screen Evidence Report, and request push approval.

@@ -165,9 +165,11 @@ function buildFollowUpPayload(
           ? "one_sample_ttest"
           : state.activeTarget.id.startsWith("correlation.")
             ? "correlation_matrix"
-            : state.activeTarget.id.startsWith("ttest.")
-              ? "independent_ttest"
-              : wsState.activeAnalysis;
+            : state.activeTarget.id.startsWith("chi_square.")
+              ? "chi_square"
+              : state.activeTarget.id.startsWith("ttest.")
+                ? "independent_ttest"
+                : wsState.activeAnalysis;
   const focusVariable =
     state.anchorElement
       ?.closest("[data-explain-variable]")
@@ -181,7 +183,14 @@ function buildFollowUpPayload(
     (state.lastPayload?.analysis?.test_id === "correlation_matrix" &&
     state.lastPayload.analysis.grouping_var
       ? [state.lastPayload.analysis.dependent_var, state.lastPayload.analysis.grouping_var]
-      : undefined);
+      : state.lastPayload?.analysis?.test_id === "chi_square" &&
+          state.lastPayload.results_summary?.chi_cell_row &&
+          state.lastPayload.results_summary?.chi_cell_col
+        ? [
+            state.lastPayload.results_summary.chi_cell_row,
+            state.lastPayload.results_summary.chi_cell_col,
+          ]
+        : undefined);
 
   return assembleExplainPayload(
     state.activeTarget,
@@ -195,6 +204,7 @@ function buildFollowUpPayload(
       pairedResult: wsState.pairedResult,
       oneSampleResult: wsState.oneSampleResult,
       correlationResult: wsState.correlationResult,
+      chiSquareResult: wsState.chiSquareResult,
     },
     {
       requestId: nextReqId,

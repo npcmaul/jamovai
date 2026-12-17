@@ -146,6 +146,7 @@ export function App({ initialEntered = false }: AppProps) {
         pairedResult: wsState.pairedResult,
         oneSampleResult: wsState.oneSampleResult,
         correlationResult: wsState.correlationResult,
+        chiSquareResult: wsState.chiSquareResult,
       },
       {
         audioEnabled: false,
