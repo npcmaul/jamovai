@@ -93,7 +93,7 @@ export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: 
                       ? bandStart + bandW * 0.14 + r * barW
                       : bandStart + bandW * 0.25;
                   const segTop = layout === "grouped" ? y(value) : y(cumulative + value);
-                  const segBottom = layout === "grouped" ? TOP + PLOT_H : y(cumulative + value);
+                  const segBottom = layout === "grouped" ? TOP + PLOT_H : y(cumulative);
                   if (layout === "stacked") cumulative += value;
                   return (
                     <rect

@@ -408,16 +408,31 @@ describe("Contingency Tables workspace slice (S3.6.b)", () => {
       });
     });
 
+    const assertStackedColumns = (plot: HTMLElement, colTotals: [number, number], scaleMax: number) => {
+      expect(plot.querySelectorAll("rect")).toHaveLength(4);
+      for (const c of [0, 1] as const) {
+        const base = within(plot).getByTestId(`chi-square-bar-0-${c}`);
+        const upper = within(plot).getByTestId(`chi-square-bar-1-${c}`);
+        const baseTop = Number(base.getAttribute("y"));
+        const baseHeight = Number(base.getAttribute("height"));
+        const upperTop = Number(upper.getAttribute("y"));
+        const upperHeight = Number(upper.getAttribute("height"));
+        expect(baseHeight).toBeGreaterThan(0);
+        expect(upperHeight).toBeGreaterThan(0);
+        expect(baseTop).toBeGreaterThanOrEqual(16);
+        expect(upperTop).toBeGreaterThanOrEqual(16);
+        expect(baseTop + baseHeight).toBeCloseTo(236, 4);
+        expect(upperTop + upperHeight).toBeCloseTo(baseTop, 4);
+        const expectedTop = 16 + 220 * (1 - colTotals[c] / scaleMax);
+        expect(upperTop).toBeCloseTo(expectedTop, 4);
+        expect(baseHeight + upperHeight).toBeCloseTo(236 - expectedTop, 4);
+      }
+    };
+
     const { unmount } = render(<App initialEntered />);
     const countPlot = screen.getByTestId("chi-square-bar-plot");
-    const countRects = Array.from(countPlot.querySelectorAll("rect"));
-    expect(countRects).toHaveLength(4);
-    for (const rect of countRects) {
-      const top = Number(rect.getAttribute("y"));
-      const height = Number(rect.getAttribute("height"));
-      expect(top).toBeGreaterThanOrEqual(16);
-      expect(top + height).toBeLessThanOrEqual(236.001);
-    }
+    assertStackedColumns(countPlot, [21, 39], 40);
+    expect(within(countPlot).getByText("21")).toBeInTheDocument();
     expect(within(countPlot).getByText("39")).toBeInTheDocument();
     unmount();
 
@@ -434,12 +449,7 @@ describe("Contingency Tables workspace slice (S3.6.b)", () => {
     });
     render(<App initialEntered />);
     const percentPlot = screen.getByTestId("chi-square-bar-plot");
-    for (const rect of Array.from(percentPlot.querySelectorAll("rect"))) {
-      const top = Number(rect.getAttribute("y"));
-      const height = Number(rect.getAttribute("height"));
-      expect(top).toBeGreaterThanOrEqual(16);
-      expect(top + height).toBeLessThanOrEqual(236.001);
-    }
+    assertStackedColumns(percentPlot, [70, 130], 200);
     expect(within(percentPlot).queryByText(/^\d+(\.\d+)?%$/)).toBeNull();
   });
 
