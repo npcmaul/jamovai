@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any, get_args
 
+import numpy as np
 import pytest
 
 from app.explain import (
@@ -17,6 +18,7 @@ from app.explain import (
     paired_fallback,
 )
 from app.explain.fallback import _explain_generic_ui_text, build_context_aware_fallback
+from app.schemas.anova import OneWayAnovaOptions, OneWayAnovaRequest
 from app.schemas.descriptives import DescriptivesOptions, DescriptivesRequest
 from app.schemas.explain import (
     ExplainAnalysisSummary,
@@ -29,6 +31,7 @@ from app.schemas.explain import (
 from app.schemas.one_sample_ttest import OneSampleTTestOptions, OneSampleTTestRequest
 from app.schemas.paired_ttest import PairedTTestOptions, PairedTTestRequest
 from app.schemas.stats import IndependentTTestOptions, IndependentTTestRequest
+from app.stats import anova
 from app.stats.datasets import parse_csv_bytes
 from app.stats.engine import SciPyStatsEngine
 
@@ -37,6 +40,26 @@ BACKEND_ROOT = REPO_ROOT / "backend"
 FRONTEND_SRC = REPO_ROOT / "frontend" / "src"
 
 SUPPRESSION_RE = re.compile(r"#\s*(?:type:\s*" + r"ignore|no" + r"qa\b)")
+EXPLAIN_PREFIXES = (
+    "ttest",
+    "descriptives",
+    "anova",
+    "paired",
+    "one_sample",
+    "correlation",
+    "chi_square",
+    "syntax",
+    "workspace",
+)
+PREFIXED_LITERAL_RE = re.compile(
+    r'["\']((?:' + "|".join(EXPLAIN_PREFIXES) + r')\.[a-zA-Z0-9_.-]+)["\']'
+)
+QUOTED_LITERAL_RE = re.compile(r'^(?:"([^"]+)"|\'([^\']+)\')$')
+OBJECT_EXPLAIN_ID_RE = re.compile(r"""['"]data-explain-id['"]\s*:""")
+KNOWN_SPREAD_HELPERS: dict[str, tuple[str, ...]] = {
+    "ChiSquareOptionsPanel.tsx": ("optEx",),
+    "ChiSquarePane.tsx": ("ex",),
+}
 KNOWN_DYNAMIC_PATTERNS = {
     "AnalysisChrome.tsx": {"explainId"},
     "AnovaPane.tsx": {
@@ -47,6 +70,13 @@ KNOWN_DYNAMIC_PATTERNS = {
         "explainId",
     },
     "BoxplotSVG.tsx": {"spreadId", "medianId"},
+    "ChiSquareOptionsPanel.tsx": {"explainId"},
+    "ChiSquarePane.tsx": {
+        "`chi_square.results.${metric}`",
+        "`chi_square.tests.${row.test_key}`",
+        "`chi_square.tests.${row.test_key}.p`",
+        "`chi_square.nominal.${row.key}`",
+    },
     "CorrelationMatrixPane.tsx": {"ex.id"},
     "DescriptivesPane.tsx": {"id"},
     "OneSampleTTestPane.tsx": {"id"},
@@ -173,6 +203,40 @@ def _extract_brace_exprs(text: str, attr: str) -> list[str]:
         start = pos
 
 
+def _extract_call_first_args(text: str, helper_name: str) -> list[str]:
+    args: list[str] = []
+    pattern = re.compile(rf"(?<![.\w]){re.escape(helper_name)}\s*\(")
+    for match in pattern.finditer(text):
+        if text[: match.start()].rstrip().endswith("function"):
+            continue
+        pos = match.end()
+        depth = 0
+        quote: str | None = None
+        escaped = False
+        while pos < len(text):
+            ch = text[pos]
+            if quote is not None:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == quote:
+                    quote = None
+            elif ch in ("'", '"', "`"):
+                quote = ch
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                break
+            pos += 1
+        args.append(" ".join(text[match.end() : pos].split()))
+    return args
+
+
 def _collect_frontend_explain_ids() -> set[str]:
     emitted: set[str] = set()
     for path in sorted(FRONTEND_SRC.rglob("*.ts")) + sorted(FRONTEND_SRC.rglob("*.tsx")):
@@ -181,10 +245,22 @@ def _collect_frontend_explain_ids() -> set[str]:
             emitted.add(match.group(1))
         for match in re.finditer(r'explainId\s*[:=]\s*"([^"]+)"', text):
             emitted.add(match.group(1))
-        for match in re.finditer(r'\bex\(\s*"(chi_square\.[^"]+)"', text):
+        for match in PREFIXED_LITERAL_RE.finditer(text):
             emitted.add(match.group(1))
-        for match in re.finditer(r'optEx\(\s*"(chi_square\.[^"]+)"', text):
-            emitted.add(match.group(1))
+        if OBJECT_EXPLAIN_ID_RE.search(text):
+            assert (
+                path.name in KNOWN_SPREAD_HELPERS
+            ), f"Unregistered data-explain-id spread helper in {path.name}"
+        for helper_name in KNOWN_SPREAD_HELPERS.get(path.name, ()):
+            for arg in _extract_call_first_args(text, helper_name):
+                literal = QUOTED_LITERAL_RE.match(arg)
+                if literal is not None:
+                    emitted.add(literal.group(1) or literal.group(2))
+                else:
+                    allowed = KNOWN_DYNAMIC_PATTERNS.get(path.name, set())
+                    assert arg in allowed, (
+                        f"Unexpected dynamic {helper_name}(...) explain id in {path.name}: {arg}"
+                    )
         for expr in _extract_brace_exprs(text, "data-explain-id"):
             allowed = KNOWN_DYNAMIC_PATTERNS.get(path.name, set())
             assert expr in allowed, f"Unexpected dynamic data-explain-id in {path.name}: {expr}"
@@ -217,6 +293,8 @@ def test_all_frontend_explain_ids_resolve_to_dedicated_fallbacks() -> None:
     emitted = _collect_frontend_explain_ids()
     assert "anova.results.welch.df1" in emitted
     assert "anova.assumptions.shapiro.group" in emitted
+    assert "chi_square.control.rows" in emitted
+    assert "chi_square.control.columns" in emitted
 
     resolvers = {
         "descriptives.": descriptives_fallback._resolve_concept_key,
@@ -407,3 +485,91 @@ def test_constant_decimal_samples_prevent_float64_rounding_dust(tmp_path: Path) 
     desc_out = _run_syntax(desc_res.python_syntax, one_sample_path)
     assert "sd=0.000" in desc_out
     assert "se=0.000" in desc_out
+
+    equal_anova_csv = (
+        "score,grp\n"
+        "0.1,A\n0.1,A\n0.1,A\n"
+        "0.1,B\n0.1,B\n0.1,B\n"
+        "0.1,C\n0.1,C\n0.1,C\n"
+    )
+    equal_anova_ds = parse_csv_bytes(equal_anova_csv.encode("utf-8"), "anova_eq", "anova_eq.csv")
+    equal_anova_res = engine.run_one_way_anova(
+        equal_anova_ds,
+        OneWayAnovaRequest(
+            dataset_id="anova_eq",
+            dependent_var="score",
+            grouping_var="grp",
+            options=OneWayAnovaOptions(
+                fisher=True,
+                welch=True,
+                effect_size=True,
+                levene=True,
+                shapiro_wilk=True,
+                tukey=True,
+                games_howell=True,
+                boxplot=True,
+            ),
+        ),
+    )
+    assert [row.test_key for row in equal_anova_res.anova_rows] == ["fisher"]
+    fisher_row = equal_anova_res.anova_rows[0]
+    assert fisher_row.f == 0.0
+    assert fisher_row.p_value == 1.0
+    assert fisher_row.eta_sq == 0.0
+    assert fisher_row.omega_sq == 0.0
+    assert equal_anova_res.assumptions.levene is not None
+    assert equal_anova_res.assumptions.levene.statistic == 0.0
+    assert equal_anova_res.assumptions.levene.p_value == 1.0
+    assert equal_anova_res.assumptions.levene.violated is False
+    assert equal_anova_res.assumptions.shapiro_wilk is not None
+    assert equal_anova_res.assumptions.shapiro_wilk.residuals_statistic == 1.0
+    assert equal_anova_res.assumptions.shapiro_wilk.residuals_p_value == 1.0
+    assert equal_anova_res.assumptions.shapiro_wilk.residuals_violated is False
+    assert equal_anova_res.assumptions.shapiro_wilk.p_min == 1.0
+    assert equal_anova_res.assumptions.shapiro_wilk.violated is False
+    assert [d.mean for d in equal_anova_res.descriptives] == [0.1, 0.1, 0.1]
+    assert [d.sd for d in equal_anova_res.descriptives] == [0.0, 0.0, 0.0]
+    assert len(equal_anova_res.post_hoc) == 3
+    assert all(
+        row.method == "tukey"
+        and row.mean_diff == 0.0
+        and row.se == 0.0
+        and row.t == 0.0
+        and row.p_value == 1.0
+        for row in equal_anova_res.post_hoc
+    )
+    equal_anova_path = tmp_path / "anova_eq.csv"
+    equal_anova_path.write_text(equal_anova_csv, encoding="utf-8")
+    anova_out = _run_syntax(equal_anova_res.python_syntax, equal_anova_path)
+    assert "Fisher's F: F=0.000, df=(2, 6), p=1.00000" in anova_out
+    assert "eta squared: 0.000, omega squared: 0.000" in anova_out
+    assert "Welch's F: NA (a group has zero variance)" in anova_out
+    assert "Games-Howell: NA (a group has zero variance)" in anova_out
+    assert "Levene (mean): F=0.000, df=(2, 6), p=1.00000" in anova_out
+    assert "Shapiro-Wilk residuals: W=1.000, p=1.00000" in anova_out
+    assert "Tukey A - B: diff=0.000, t=0.000, p=1.00000" in anova_out
+
+    unequal_anova_csv = (
+        "score,grp\n"
+        "0.1,A\n0.1,A\n0.1,A\n"
+        "0.2,B\n0.2,B\n0.2,B\n"
+        "0.3,C\n0.3,C\n0.3,C\n"
+    )
+    unequal_anova_ds = parse_csv_bytes(
+        unequal_anova_csv.encode("utf-8"),
+        "anova_neq",
+        "anova_neq.csv",
+    )
+    with pytest.raises(ValueError, match="Every group has zero variance with different means"):
+        engine.run_one_way_anova(
+            unequal_anova_ds,
+            OneWayAnovaRequest(dataset_id="anova_neq", dependent_var="score", grouping_var="grp"),
+        )
+    shapiro_neq = anova._shapiro(
+        ["A", "B", "C"],
+        [np.array([0.1] * 3), np.array([0.2] * 3), np.array([0.3] * 3)],
+    )
+    assert shapiro_neq is not None
+    assert shapiro_neq.residuals_statistic == 1.0
+    assert shapiro_neq.residuals_p_value == 1.0
+    assert shapiro_neq.residuals_violated is False
