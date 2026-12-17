@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.explain.anova_fallback import build_anova_fallback
 from app.explain.cache import SEED_STATIC_CONCEPTS
+from app.explain.chi_square_fallback import build_chi_square_fallback
 from app.explain.correlation_fallback import build_correlation_fallback
 from app.explain.descriptives_fallback import build_descriptives_fallback
 from app.explain.one_sample_fallback import build_one_sample_fallback
@@ -673,6 +674,12 @@ def _explain_dataset_or_syntax(payload: ExplainContextPayload, depth: int) -> st
             "Correlation Matrix", f"correlating {corr_scope}", corr_scope,
             "pairwise deletion, Pearson's r with Fisher-z 95% CI, Spearman's rho, and tau-b",
         ),
+        "chi_square": (
+            "Contingency Tables chi-square test",
+            f"cross-tabulating {dep} by {grp}",
+            f"{dep} by {grp}",
+            "Pearson chi-square, continuity correction, likelihood ratio G, Fisher's exact, and V",
+        ),
         "independent_ttest": (
             "Independent Samples t-test", f"comparing {dep} across {grp}", f"{dep} by {grp}",
             "listwise deletion, mean-centered Levene, Welch-Satterthwaite df, and Cohen's d",
@@ -836,6 +843,9 @@ def build_context_aware_fallback(payload: ExplainContextPayload) -> str:
 
     if payload.analysis.test_id == "correlation_matrix":
         return build_correlation_fallback(payload, depth)
+
+    if payload.analysis.test_id == "chi_square":
+        return build_chi_square_fallback(payload, depth)
 
     if target_id == "ttest.option.student_t":
         return _explain_student_option(payload, depth)

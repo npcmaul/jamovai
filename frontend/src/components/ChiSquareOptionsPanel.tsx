@@ -1,4 +1,5 @@
 import { ArrowLeftRight } from "lucide-react";
+import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import type { ChiSquareBooleanOption } from "../store/workspaceStore";
 import {
@@ -12,44 +13,49 @@ interface CheckboxSpec {
   key: ChiSquareBooleanOption;
   label: string;
   hint: string;
+  explainId: string;
 }
 
 const TEST_CHECKBOXES: CheckboxSpec[] = [
-  { key: "chi_squared", label: "Pearson chi-square", hint: "χ² test of association" },
-  { key: "continuity_correction", label: "Continuity correction", hint: "Yates' correction for 2x2 tables" },
-  { key: "likelihood_ratio", label: "Likelihood ratio", hint: "G-test of association" },
-  { key: "fisher_exact", label: "Fisher's exact test", hint: "Exact p-value for 2x2 tables" },
+  { key: "chi_squared", label: "Pearson chi-square", hint: "χ² test of association", explainId: "chi_square.option.chi_squared" },
+  { key: "continuity_correction", label: "Continuity correction", hint: "Yates' correction for 2x2 tables", explainId: "chi_square.option.continuity_correction" },
+  { key: "likelihood_ratio", label: "Likelihood ratio", hint: "G-test of association", explainId: "chi_square.option.likelihood_ratio" },
+  { key: "fisher_exact", label: "Fisher's exact test", hint: "Exact p-value for 2x2 tables", explainId: "chi_square.option.fisher_exact" },
 ];
 
 const NOMINAL_CHECKBOXES: CheckboxSpec[] = [
-  { key: "phi_cramers_v", label: "Phi and Cramér's V", hint: "Phi for 2x2, Cramér's V for any table" },
-  { key: "contingency_coefficient", label: "Contingency coefficient", hint: "Nominal association strength" },
+  { key: "phi_cramers_v", label: "Phi and Cramér's V", hint: "Phi for 2x2, Cramér's V for any table", explainId: "chi_square.option.phi_cramers_v" },
+  { key: "contingency_coefficient", label: "Contingency coefficient", hint: "Nominal association strength", explainId: "chi_square.option.contingency_coefficient" },
 ];
 
 const CELL_CHECKBOXES: CheckboxSpec[] = [
-  { key: "expected_counts", label: "Expected counts", hint: "Counts under independence" },
-  { key: "row_percentages", label: "% within row", hint: "Share of each row total" },
-  { key: "col_percentages", label: "% within column", hint: "Share of each column total" },
-  { key: "total_percentages", label: "% within total", hint: "Share of the grand total" },
+  { key: "expected_counts", label: "Expected counts", hint: "Counts under independence", explainId: "chi_square.option.expected_counts" },
+  { key: "row_percentages", label: "% within row", hint: "Share of each row total", explainId: "chi_square.option.row_percentages" },
+  { key: "col_percentages", label: "% within column", hint: "Share of each column total", explainId: "chi_square.option.col_percentages" },
+  { key: "total_percentages", label: "% within total", hint: "Share of the grand total", explainId: "chi_square.option.total_percentages" },
 ];
 
 const PLOT_CHECKBOXES: CheckboxSpec[] = [
-  { key: "bar_plot", label: "Bar plot", hint: "Levels on the x-axis, series by row level" },
+  { key: "bar_plot", label: "Bar plot", hint: "Levels on the x-axis, series by row level", explainId: "chi_square.option.bar_plot" },
 ];
 
+const optEx = (id: string, label: string, activeId: string | null, value?: string) => ({
+  "data-explain-id": id,
+  "data-explain-kind": "option_control" as const,
+  "data-explain-label": label,
+  "data-explain-parent": "Contingency Tables Options",
+  "data-explain-value": value || undefined,
+  "data-explain-active": activeId === id ? "true" : undefined,
+});
+
 function Segmented<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
+  label, value, options, onChange, explainId, activeExplainId,
 }: {
-  label: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (next: T) => void;
+  label: string; value: T; options: { value: T; label: string }[];
+  onChange: (next: T) => void; explainId: string; activeExplainId: string | null;
 }) {
   return (
-    <div className="space-y-1 px-2">
+    <div {...optEx(explainId, label, activeExplainId, value)} className="space-y-1 px-2">
       <span style={{ color: "var(--ink-muted)" }} className="block text-[10px] uppercase tracking-wide">
         {label}
       </span>
@@ -59,7 +65,9 @@ function Segmented<T extends string>({
             key={opt.value}
             type="button"
             aria-pressed={value === opt.value}
-            onClick={() => onChange(opt.value)}
+            onClick={(event) => {
+              if (!event.ctrlKey && !event.metaKey) onChange(opt.value);
+            }}
             style={
               value === opt.value
                 ? { backgroundColor: "var(--accent)", borderColor: "var(--accent)", color: "var(--accent-fg)" }
@@ -86,6 +94,7 @@ export function ChiSquareOptionsPanel() {
   const toggleOption = useWorkspaceStore((s) => s.toggleChiSquareOption);
   const setBarMode = useWorkspaceStore((s) => s.setChiSquareBarPlotMode);
   const setBarLayout = useWorkspaceStore((s) => s.setChiSquareBarPlotLayout);
+  const activeExplainId = useExplainStore((s) => s.activeTarget?.id ?? null);
 
   const candidates = columns.filter(
     (col) => col.unique_count >= 2 && col.unique_count <= MAX_CONTINGENCY_LEVELS,
@@ -99,12 +108,12 @@ export function ChiSquareOptionsPanel() {
       onToggle={toggleOption}
       accentVar={accentVar}
       explainParent="Contingency Tables Options"
-      activeExplainId={null}
+      activeExplainId={activeExplainId}
     />
   );
 
-  const renderSelect = (label: string, value: string, onChange: (next: string) => void, testId: string) => (
-    <label className="space-y-1">
+  const renderSelect = (label: string, value: string, onChange: (next: string) => void, testId: string, explainId: string) => (
+    <label {...optEx(explainId, label, activeExplainId, value)} className="space-y-1">
       <span style={{ color: "var(--accent-indigo)" }} className="block text-[10px] font-semibold uppercase tracking-wide">
         {label}
       </span>
@@ -159,18 +168,21 @@ export function ChiSquareOptionsPanel() {
             Cells ({candidates.length} eligible columns)
           </legend>
           <div className="flex items-end gap-2">
-            <div className="flex-1">{renderSelect("Rows", rowVar, setRowVar, "chi-square-row-var")}</div>
+            <div className="flex-1">{renderSelect("Rows", rowVar, setRowVar, "chi-square-row-var", "chi_square.control.rows")}</div>
             <button
               type="button"
               aria-label="Swap rows and columns"
+              {...optEx("chi_square.control.swap", "Swap rows and columns", activeExplainId)}
               disabled={!rowVar || !colVar}
-              onClick={swapVariables}
+              onClick={(event) => {
+                if (!event.ctrlKey && !event.metaKey) swapVariables();
+              }}
               style={{ borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
               className="mb-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md border transition hover:opacity-80 disabled:opacity-40"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
             </button>
-            <div className="flex-1">{renderSelect("Columns", colVar, setColVar, "chi-square-col-var")}</div>
+            <div className="flex-1">{renderSelect("Columns", colVar, setColVar, "chi-square-col-var", "chi_square.control.columns")}</div>
           </div>
           {rowVar && rowVar === colVar && (
             <p role="alert" style={{ color: "var(--err-ink)" }} className="px-1 text-[11px]">
@@ -196,6 +208,8 @@ export function ChiSquareOptionsPanel() {
                 { value: "row_percent", label: "% within row" },
               ]}
               onChange={setBarMode}
+              explainId="chi_square.option.bar_plot_mode"
+              activeExplainId={activeExplainId}
             />
             <Segmented<BarPlotLayout>
               label="Layout"
@@ -205,6 +219,8 @@ export function ChiSquareOptionsPanel() {
                 { value: "stacked", label: "Stacked" },
               ]}
               onChange={setBarLayout}
+              explainId="chi_square.option.bar_plot_layout"
+              activeExplainId={activeExplainId}
             />
           </div>
         )}

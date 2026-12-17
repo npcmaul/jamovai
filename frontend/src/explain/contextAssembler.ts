@@ -1,5 +1,7 @@
 import type {
   AnalysisId,
+  ChiSquareResponse,
+  ChiSquareTestKey,
   CorrelationMatrixResponse,
   CorrelationMethod,
   DescriptivesResponse,
@@ -31,7 +33,7 @@ export function readFocusPair(el: Element | null | undefined): readonly [string,
 
 function enabledOptions(options: object): string[] {
   return Object.entries(options)
-    .filter(([, enabled]) => Boolean(enabled))
+    .filter(([, enabled]) => enabled === true)
     .map(([key]) => key);
 }
 
@@ -229,6 +231,7 @@ export interface WorkspaceExplainSnapshot {
   pairedResult?: PairedTTestResponse | null;
   oneSampleResult?: OneSampleTTestResponse | null;
   correlationResult?: CorrelationMatrixResponse | null;
+  chiSquareResult?: ChiSquareResponse | null;
 }
 
 export interface AssembleExplainOptions {
@@ -306,143 +309,64 @@ function summarizeDescriptives(
   };
 }
 
-function summarizeAnova(res: OneWayAnovaResponse): {
-  analysis: ExplainAnalysisSummary;
-  diagnostics: ExplainDiagnosticsSummary;
-  resultsSummary: ExplainResultsSummary;
-} {
-  const optionsEnabled = enabledOptions(res.analysis.options);
-
+function summarizeAnova(res: OneWayAnovaResponse) {
   const fisherRow = res.anova_rows.find((row) => row.test_key === "fisher");
   const welchRow = res.anova_rows.find((row) => row.test_key === "welch");
-
   return {
     analysis: {
-      test_id: "one_way_anova",
-      dependent_var: res.analysis.dependent_var,
-      grouping_var: res.analysis.grouping_var,
-      group_order: [...res.analysis.group_order],
-      n_used: res.analysis.n_used,
-      n_missing: res.analysis.n_missing,
-      groups: res.descriptives.map((group) => ({
-        name: group.name,
-        n: group.n,
-        mean: group.mean,
-        sd: group.sd,
-        median: group.median,
-      })),
-      options_enabled: optionsEnabled,
+      test_id: "one_way_anova" as const, dependent_var: res.analysis.dependent_var, grouping_var: res.analysis.grouping_var,
+      group_order: [...res.analysis.group_order], n_used: res.analysis.n_used, n_missing: res.analysis.n_missing,
+      groups: res.descriptives.map((g) => ({ name: g.name, n: g.n, mean: g.mean, sd: g.sd, median: g.median })),
+      options_enabled: enabledOptions(res.analysis.options),
     },
     diagnostics: {
-      levene_p: res.diagnostics.levene_p,
-      equal_variance_violated: res.diagnostics.equal_variance_violated,
-      shapiro_p_min: res.diagnostics.shapiro_p_min,
-      normality_violated: res.diagnostics.normality_violated,
+      levene_p: res.diagnostics.levene_p, equal_variance_violated: res.diagnostics.equal_variance_violated,
+      shapiro_p_min: res.diagnostics.shapiro_p_min, normality_violated: res.diagnostics.normality_violated,
       recommended_test: res.diagnostics.recommended_test,
     },
     resultsSummary: {
-      anova_f: fisherRow?.f ?? null,
-      anova_df1: fisherRow?.df1 ?? null,
-      anova_df2: fisherRow?.df2 ?? null,
-      anova_p: fisherRow?.p_value ?? null,
-      welch_anova_f: welchRow?.f ?? null,
-      welch_anova_df2: welchRow?.df2 ?? null,
-      welch_anova_p: welchRow?.p_value ?? null,
-      eta_sq: fisherRow?.eta_sq ?? null,
-      omega_sq: fisherRow?.omega_sq ?? null,
+      anova_f: fisherRow?.f ?? null, anova_df1: fisherRow?.df1 ?? null, anova_df2: fisherRow?.df2 ?? null,
+      anova_p: fisherRow?.p_value ?? null, welch_anova_f: welchRow?.f ?? null,
+      welch_anova_df2: welchRow?.df2 ?? null, welch_anova_p: welchRow?.p_value ?? null,
+      eta_sq: fisherRow?.eta_sq ?? null, omega_sq: fisherRow?.omega_sq ?? null,
     },
   };
 }
 
-function summarizePaired(res: PairedTTestResponse): {
-  analysis: ExplainAnalysisSummary;
-  diagnostics: ExplainDiagnosticsSummary;
-  resultsSummary: ExplainResultsSummary;
-} {
-  const optionsEnabled = enabledOptions(res.analysis.options);
+function summarizePaired(res: PairedTTestResponse) {
   const row = res.ttest_rows[0];
-
   return {
     analysis: {
-      test_id: "paired_ttest",
-      dependent_var: res.analysis.variable_1,
-      grouping_var: res.analysis.variable_2,
-      group_order: [],
-      n_used: res.analysis.n_used,
-      n_missing: res.analysis.n_missing,
-      groups: res.descriptives
-        .filter((group) => group.n >= MIN_NON_IDENTIFYING_GROUP_N)
-        .map((group) => ({
-          name: group.name,
-          n: group.n,
-          mean: group.mean,
-          sd: group.sd,
-          median: group.median,
-        })),
-      options_enabled: optionsEnabled,
+      test_id: "paired_ttest" as const, dependent_var: res.analysis.variable_1, grouping_var: res.analysis.variable_2,
+      group_order: [], n_used: res.analysis.n_used, n_missing: res.analysis.n_missing,
+      groups: res.descriptives.filter((g) => g.n >= MIN_NON_IDENTIFYING_GROUP_N).map((g) => ({ name: g.name, n: g.n, mean: g.mean, sd: g.sd, median: g.median })),
+      options_enabled: enabledOptions(res.analysis.options),
     },
-    diagnostics: {
-      shapiro_p_min: res.diagnostics.shapiro_p,
-      normality_violated: res.diagnostics.normality_violated,
-    },
+    diagnostics: { shapiro_p_min: res.diagnostics.shapiro_p, normality_violated: res.diagnostics.normality_violated },
     resultsSummary: {
-      paired_t: row?.statistic ?? null,
-      paired_df: row?.df ?? null,
-      paired_p: row?.p_value ?? null,
-      paired_mean_diff: row?.mean_diff ?? null,
-      paired_sd_diff: row?.sd_diff ?? null,
-      paired_ci_low: row?.ci_low ?? null,
-      paired_ci_high: row?.ci_high ?? null,
-      cohens_d: row?.cohens_d ?? null,
+      paired_t: row?.statistic ?? null, paired_df: row?.df ?? null, paired_p: row?.p_value ?? null,
+      paired_mean_diff: row?.mean_diff ?? null, paired_sd_diff: row?.sd_diff ?? null,
+      paired_ci_low: row?.ci_low ?? null, paired_ci_high: row?.ci_high ?? null, cohens_d: row?.cohens_d ?? null,
     },
   };
 }
 
-function summarizeOneSample(res: OneSampleTTestResponse): {
-  analysis: ExplainAnalysisSummary;
-  diagnostics: ExplainDiagnosticsSummary;
-  resultsSummary: ExplainResultsSummary;
-} {
-  const optionsEnabled = enabledOptions(res.analysis.options);
+function summarizeOneSample(res: OneSampleTTestResponse) {
   const row = res.ttest_rows[0];
   const desc = res.descriptives[0];
-
   return {
     analysis: {
-      test_id: "one_sample_ttest",
-      dependent_var: res.analysis.variable,
-      grouping_var: "",
-      group_order: [],
-      n_used: res.analysis.n_used,
-      n_missing: res.analysis.n_missing,
-      groups:
-        desc && desc.n >= MIN_NON_IDENTIFYING_GROUP_N
-          ? [
-              {
-                name: desc.name,
-                n: desc.n,
-                mean: desc.mean,
-                sd: desc.sd,
-                median: desc.median,
-              },
-            ]
-          : [],
-      options_enabled: optionsEnabled,
+      test_id: "one_sample_ttest" as const, dependent_var: res.analysis.variable, grouping_var: "",
+      group_order: [], n_used: res.analysis.n_used, n_missing: res.analysis.n_missing,
+      groups: desc && desc.n >= MIN_NON_IDENTIFYING_GROUP_N ? [{ name: desc.name, n: desc.n, mean: desc.mean, sd: desc.sd, median: desc.median }] : [],
+      options_enabled: enabledOptions(res.analysis.options),
     },
-    diagnostics: {
-      shapiro_p_min: res.diagnostics.shapiro_p,
-      normality_violated: res.diagnostics.normality_violated,
-    },
+    diagnostics: { shapiro_p_min: res.diagnostics.shapiro_p, normality_violated: res.diagnostics.normality_violated },
     resultsSummary: {
-      one_sample_t: row?.statistic ?? null,
-      one_sample_df: row?.df ?? null,
-      one_sample_p: row?.p_value ?? null,
-      one_sample_mean: row?.mean ?? desc?.mean ?? null,
-      one_sample_sd: row?.sd ?? res.variable_sd,
-      one_sample_se: row?.se ?? desc?.se ?? null,
-      one_sample_ci_low: row?.ci_low ?? null,
-      one_sample_ci_high: row?.ci_high ?? null,
-      one_sample_d: row?.cohens_d ?? res.cohens_d ?? null,
+      one_sample_t: row?.statistic ?? null, one_sample_df: row?.df ?? null, one_sample_p: row?.p_value ?? null,
+      one_sample_mean: row?.mean ?? desc?.mean ?? null, one_sample_sd: row?.sd ?? res.variable_sd,
+      one_sample_se: row?.se ?? desc?.se ?? null, one_sample_ci_low: row?.ci_low ?? null,
+      one_sample_ci_high: row?.ci_high ?? null, one_sample_d: row?.cohens_d ?? res.cohens_d ?? null,
       one_sample_test_value: res.analysis.test_value,
     },
   };
@@ -491,6 +415,48 @@ function summarizeCorrelation(
   };
 }
 
+function summarizeChiSquare(
+  res: ChiSquareResponse,
+  targetId: string,
+  focusPair: readonly [string, string] | undefined,
+): { analysis: ExplainAnalysisSummary; diagnostics: ExplainDiagnosticsSummary; resultsSummary: ExplainResultsSummary } {
+  const parts = targetId.split(".");
+  const tk = parts[1] === "tests" && ["pearson", "continuity_correction", "likelihood_ratio", "fisher_exact"].includes(parts[2] ?? "")
+    ? (parts[2] as ChiSquareTestKey) : null;
+  const activeTest = (tk ? res.tests.find((t) => t.test_key === tk) : undefined) ?? res.tests.find((t) => t.test_key === "pearson") ?? res.tests[0];
+  const fisherRow = res.tests.find((t) => t.test_key === "fisher_exact");
+  const rowObj = focusPair ? res.contingency_table.rows.find((r) => r.row_level === focusPair[0]) : undefined;
+  const colIdx = focusPair ? res.contingency_table.col_levels.indexOf(focusPair[1]) : -1;
+  const cell = rowObj && colIdx >= 0 ? rowObj.cells[colIdx] : undefined;
+  const safeCell = cell && cell.observed >= MIN_NON_IDENTIFYING_GROUP_N ? cell : null;
+  const expected = safeCell && rowObj
+    ? (safeCell.expected ?? (res.contingency_table.grand_total > 0 ? (rowObj.total * (res.contingency_table.col_totals[colIdx] ?? 0)) / res.contingency_table.grand_total : null))
+    : null;
+  return {
+    analysis: {
+      test_id: "chi_square", dependent_var: res.analysis.row_var, grouping_var: res.analysis.col_var,
+      group_order: [...res.contingency_table.row_levels], n_used: res.analysis.n_used, n_missing: res.analysis.n_missing,
+      groups: [], options_enabled: enabledOptions(res.analysis.options),
+    },
+    diagnostics: {
+      chi_min_expected: res.diagnostics.min_expected, chi_cells_below_5: res.diagnostics.cells_below_5,
+      chi_total_cells: res.diagnostics.total_cells, chi_cochran_violated: res.diagnostics.cochran_violated,
+      recommended_test: res.diagnostics.cochran_violated ? (res.diagnostics.is_2x2 ? "fisher_exact" : null) : "pearson_chi2",
+    },
+    resultsSummary: {
+      chi_test_key: activeTest?.test_key ?? null, chi_stat: activeTest?.statistic ?? null, chi_df: activeTest?.df ?? null,
+      chi_p: activeTest?.p_value ?? null, chi_fisher_p: fisherRow?.p_value ?? null, chi_phi: res.nominal?.phi ?? null,
+      chi_cramers_v: res.nominal?.cramers_v ?? null, chi_contingency_c: res.nominal?.contingency_coefficient ?? null,
+      chi_n_rows: res.diagnostics.n_rows, chi_n_cols: res.diagnostics.n_cols,
+      chi_cell_row: rowObj && cell ? rowObj.row_level : null, chi_cell_col: cell ? cell.col_level : null,
+      chi_cell_observed: safeCell?.observed ?? null, chi_cell_expected: expected,
+      chi_cell_row_pct: safeCell?.row_percent ?? null, chi_cell_col_pct: safeCell?.col_percent ?? null,
+      chi_cell_total_pct: safeCell?.total_percent ?? null,
+      chi_bar_mode: res.analysis.options.bar_plot_mode, chi_bar_layout: res.analysis.options.bar_plot_layout,
+    },
+  };
+}
+
 /**
  * Assemble a strict, privacy-safe ExplainContextPayload from canonical store summaries.
  * NEVER reads previewRows or any raw per-observation dataset rows.
@@ -518,7 +484,8 @@ export function assembleExplainPayload(
         (snapshot.anovaResult ?? null) !== null ||
         (snapshot.pairedResult ?? null) !== null ||
         (snapshot.oneSampleResult ?? null) !== null ||
-        (snapshot.correlationResult ?? null) !== null;
+        (snapshot.correlationResult ?? null) !== null ||
+        (snapshot.chiSquareResult ?? null) !== null;
 
   const payload: ExplainContextPayload = {
     request_id: requestId,
@@ -533,64 +500,33 @@ export function assembleExplainPayload(
     target,
   };
 
-  if (snapshot.activeAnalysis === "descriptives") {
-    const descriptives = snapshot.descriptivesResult ?? null;
-    if (!datasetLoaded || !descriptives) {
-      return payload;
-    }
-    const summary = summarizeDescriptives(descriptives, opts.focusVariable);
+  const apply = (
+    summary: { analysis: ExplainAnalysisSummary; diagnostics?: ExplainDiagnosticsSummary; resultsSummary?: ExplainResultsSummary } | null,
+  ): ExplainContextPayload => {
     if (summary) {
       payload.analysis = summary.analysis;
-      payload.diagnostics = summary.diagnostics;
+      if (summary.diagnostics) payload.diagnostics = summary.diagnostics;
+      if (summary.resultsSummary) payload.results_summary = summary.resultsSummary;
     }
     return payload;
+  };
+  if (snapshot.activeAnalysis === "descriptives") {
+    return datasetLoaded && snapshot.descriptivesResult ? apply(summarizeDescriptives(snapshot.descriptivesResult, opts.focusVariable)) : payload;
   }
-
   if (snapshot.activeAnalysis === "one_way_anova") {
-    const anova = snapshot.anovaResult ?? null;
-    if (!datasetLoaded || !anova) {
-      return payload;
-    }
-    const summary = summarizeAnova(anova);
-    payload.analysis = summary.analysis;
-    payload.diagnostics = summary.diagnostics;
-    payload.results_summary = summary.resultsSummary;
-    return payload;
+    return datasetLoaded && snapshot.anovaResult ? apply(summarizeAnova(snapshot.anovaResult)) : payload;
   }
-
   if (snapshot.activeAnalysis === "paired_ttest") {
-    const paired = snapshot.pairedResult ?? null;
-    if (!datasetLoaded || !paired) {
-      return payload;
-    }
-    const summary = summarizePaired(paired);
-    payload.analysis = summary.analysis;
-    payload.diagnostics = summary.diagnostics;
-    payload.results_summary = summary.resultsSummary;
-    return payload;
+    return datasetLoaded && snapshot.pairedResult ? apply(summarizePaired(snapshot.pairedResult)) : payload;
   }
-
   if (snapshot.activeAnalysis === "one_sample_ttest") {
-    const oneSample = snapshot.oneSampleResult ?? null;
-    if (!datasetLoaded || !oneSample) {
-      return payload;
-    }
-    const summary = summarizeOneSample(oneSample);
-    payload.analysis = summary.analysis;
-    payload.diagnostics = summary.diagnostics;
-    payload.results_summary = summary.resultsSummary;
-    return payload;
+    return datasetLoaded && snapshot.oneSampleResult ? apply(summarizeOneSample(snapshot.oneSampleResult)) : payload;
   }
-
   if (snapshot.activeAnalysis === "correlation_matrix") {
-    const corr = snapshot.correlationResult ?? null;
-    if (!datasetLoaded || !corr) {
-      return payload;
-    }
-    const summary = summarizeCorrelation(corr, target.id, opts.focusPair);
-    payload.analysis = summary.analysis;
-    payload.results_summary = summary.resultsSummary;
-    return payload;
+    return datasetLoaded && snapshot.correlationResult ? apply(summarizeCorrelation(snapshot.correlationResult, target.id, opts.focusPair)) : payload;
+  }
+  if (snapshot.activeAnalysis === "chi_square") {
+    return datasetLoaded && snapshot.chiSquareResult ? apply(summarizeChiSquare(snapshot.chiSquareResult, target.id, opts.focusPair)) : payload;
   }
 
   if (!datasetLoaded || !res) {

@@ -1,11 +1,9 @@
+import { useExplainStore } from "../store/explainStore";
 import type { BarPlotLayout, BarPlotMode } from "../types/api";
 
 interface ChiSquareBarSVGProps {
-  rowLabels: string[];
-  colLabels: string[];
-  values: (number | null)[][];
-  mode: BarPlotMode;
-  layout: BarPlotLayout;
+  rowLabels: string[]; colLabels: string[]; rowLevels: string[]; colLevels: string[];
+  observedCounts: number[][]; values: (number | null)[][]; mode: BarPlotMode; layout: BarPlotLayout;
 }
 
 const PALETTE = ["#0278C2", "#2B3378", "#059669", "#D97706", "#7C3AED", "#DB2777", "#0891B2", "#65A30D"];
@@ -27,10 +25,16 @@ function formatValue(value: number, mode: BarPlotMode): string {
   return mode === "counts" ? String(value) : `${value.toFixed(1)}%`;
 }
 
-export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: ChiSquareBarSVGProps) {
+export function ChiSquareBarSVG({
+  rowLabels, colLabels, rowLevels, colLevels, observedCounts, values, mode, layout,
+}: ChiSquareBarSVGProps) {
+  const activeTarget = useExplainStore((s) => s.activeTarget);
   const nRows = rowLabels.length;
   const nCols = colLabels.length;
   if (nRows === 0 || nCols === 0) return null;
+  const figureLabel = `Bar Plot (${mode === "counts" ? "Counts" : "% within row"})`;
+  const isActive = (id: string, label: string) =>
+    activeTarget?.id === id && activeTarget?.label === label ? "true" : undefined;
 
   const columnTotals = colLabels.map((_, c) =>
     values.reduce((sum, row) => sum + (row[c] ?? 0), 0),
@@ -46,12 +50,13 @@ export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: 
 
   return (
     <figure
-      data-testid="chi-square-bar-plot"
-      data-explain-section="Contingency Tables Results"
-      style={{ borderColor: "var(--divider-workspace)" }}
+      data-testid="chi-square-bar-plot" data-explain-id="chi_square.plot.barplot" data-explain-kind="plot_region"
+      data-explain-label={figureLabel} data-explain-parent="Contingency Tables Bar Plot"
+      data-explain-value={`${mode}:${layout}`} data-explain-active={isActive("chi_square.plot.barplot", figureLabel)}
+      data-explain-section="Contingency Tables Results" style={{ borderColor: "var(--divider-workspace)" }}
       className="space-y-3 border-t pt-6"
     >
-      <figcaption className="text-sm font-semibold">Bar Plot ({mode === "counts" ? "Counts" : "% within row"})</figcaption>
+      <figcaption className="text-sm font-semibold">{figureLabel}</figcaption>
       <div className="flex flex-wrap gap-x-3 gap-y-1">
         {rowLabels.map((label, idx) => (
           <span key={label} style={{ color: "var(--ink-secondary)" }} className="inline-flex items-center gap-1 text-[11px]">
@@ -95,18 +100,21 @@ export function ChiSquareBarSVG({ rowLabels, colLabels, values, mode, layout }: 
                   const segTop = layout === "grouped" ? y(value) : y(cumulative + value);
                   const segBottom = layout === "grouped" ? TOP + PLOT_H : y(cumulative);
                   if (layout === "stacked") cumulative += value;
+                  const barTitle = `${rowLabel} / ${colLabel}: ${formatValue(value, mode)}`;
+                  const barLabel = `Bar for ${rowLabel} and ${colLabel}`;
+                  const obs = observedCounts[r]?.[c] ?? 0;
                   return (
                     <rect
-                      key={rowLabel}
-                      data-testid={`chi-square-bar-${r}-${c}`}
-                      x={x}
-                      y={segTop}
-                      width={Math.max(2, barW - (layout === "grouped" ? 2 : 0))}
-                      height={Math.max(0, segBottom - segTop)}
-                      rx={2}
-                      fill={barColor(r)}
+                      key={rowLabel} data-testid={`chi-square-bar-${r}-${c}`} aria-label={barTitle}
+                      data-explain-id="chi_square.plot.bar" data-explain-kind="plot_region"
+                      data-explain-label={barLabel} data-explain-parent="Contingency Tables Bar Plot"
+                      data-explain-var-x={rowLevels[r]} data-explain-var-y={colLevels[c]}
+                      data-explain-value={obs >= 2 ? String(value) : undefined}
+                      data-explain-active={isActive("chi_square.plot.bar", barLabel)}
+                      x={x} y={segTop} width={Math.max(2, barW - (layout === "grouped" ? 2 : 0))}
+                      height={Math.max(0, segBottom - segTop)} rx={2} fill={barColor(r)}
                     >
-                      <title>{`${rowLabel} / ${colLabel}: ${formatValue(value, mode)}`}</title>
+                      <title>{barTitle}</title>
                     </rect>
                   );
                 })}
