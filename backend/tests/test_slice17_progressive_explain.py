@@ -22,6 +22,7 @@ from app.schemas.explain import (
     ExplainGroupSummary,
     ExplainResultsSummary,
     ExplainTarget,
+    ExplainTargetKind,
 )
 from app.tts.stub_provider import DeterministicStubTTSProvider
 
@@ -177,12 +178,12 @@ def test_tier1_cache_bypassed_for_refinement_direction_and_revision_step() -> No
 )
 def test_fallback_progressive_simplification_zero_jargon_and_distinct_tiers(
     target_id: str,
-    kind: str,
+    kind: ExplainTargetKind,
     label: str,
 ) -> None:
     target = ExplainTarget(
         id=target_id,
-        kind=kind,  # type: ignore[arg-type]
+        kind=kind,
         label=label,
         parent_component="Workspace",
     )

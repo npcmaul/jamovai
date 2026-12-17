@@ -1,27 +1,27 @@
-# Strategic Brief - JamovAI Milestone 3 (`handoff/BRIEF.md`)
+# Strategic Brief - JamovAI Milestone 4 (`handoff/BRIEF.md`)
 
-Keep this active brief compact (`<= 55` lines); Milestone 2 memo is archived in `docs/archive/BRIEF_M2.md`.
-Milestone 1 (`S1.1`-`S1.8`) and Milestone 2 (`S2.1`-`S2.3`) are complete and verified on `main`; active slice status lives in `docs/ROADMAP.md`.
+Keep this active brief compact (`<= 55` lines); Milestone 3 memo is archived in `docs/archive/BRIEF_M3.md`.
+Milestones 1 (`S1.1`-`S1.8`), 2 (`S2.1`-`S2.3`), and 3 (`S3.1`-`S3.6.c`) are verified on `main` (`9b95ca0`); active slice status lives in `docs/ROADMAP.md`.
 
 ## 1. One-Line Sanity Check
 
-- **What we are building (1 sentence):** Expand JamovAI incrementally toward Jamovi UX parity on clean CSV datasets (flexible split-pane layout + core statistical analyses, plots, and APA tables) paired with zero-prompt `Ctrl/Cmd+Click` spoken Click-to-Explain.
-- **Real-world best reference (default baseline):** Jamovi desktop UX parity (split-pane variable/options sidebar + continuous pure-white APA results document) with Citrus palette (`#2B3378`, `#0278C2`, `#F0FEA6`) and instant 5-depth ELI5 Click-to-Explain.
-- **Measurable outcome metric (baseline -> target):** Clean-data core analyses `2 (M2) -> 7+` (`One-Way ANOVA`, `Paired t-Test`, `One-Sample t-Test`, `Correlation Matrix`, `Contingency Tables / Chi-Square`, ...) with `< 150 ms` reactive recomputation and `0` raw-row LLM leaks.
+- **What we are building (1 sentence):** Harden JamovAI's shared regression guardrails (`S4.0`), add Non-Parametric Parity (`Mann-Whitney U`, `Wilcoxon Signed-Rank`, `Kruskal-Wallis + DSCF`), and expand into `Regression -> Linear Regression` on Pure Python (`scipy`/`numpy`).
+- **Real-world best reference (default baseline):** Jamovi desktop core UX parity (one-click non-parametric alternatives alongside assumption checks + pure-white APA results document) with Citrus palette (`#2B3378`, `#0278C2`, `#F0FEA6`) and instant 5-depth ELI5 Click-to-Explain.
+- **Measurable outcome metric (baseline -> target):** Eliminate `5` `LINT_BLOCKED`/`npm audit` debt rows (`S4.0`) and expand clean-data core analyses `7 (M3) -> 10+` with `< 150 ms` reactive recomputation and `0` raw-row LLM leaks.
 - **Explicit kill criterion:** Stop and rescope if (a) reactive analyze latency exceeds `200 ms` on a 500-row CSV or violates the zero-raw-row LLM privacy boundary, (b) peak backend RSS exceeds `1.0 GiB` on the 15 GiB RAM host, or (c) any slice hits `MAX_RETRIES=3` on the same failing gate without a root-cause fix.
 
 ## 2. Trust Ladder, Execution Mode & Verifiability
 
 - **Trust Ladder Rung:** `Rung 3 (Hard CI + Managed Pre-Commit/Pre-Push Hooks + Shared Contract Tests + Feature Map)`
 - **Execution Mode:** `Solo Evidence Mode (Seamless OpenBot 2-Touchpoint: /slice-grill + 1-Click Push -> auto gh pr create & squash-merge via repo-scoped PAT)`
-- **Programmatic Verifiability:** `High` (`ruff`, `pytest -W error::ResourceWarning`, generated-syntax subprocess parity, `tsc --noEmit`, `vitest --run`, `vite build`, isolated port `8015`/`5173` live smoke, `verify-hygiene.sh --base origin/main`, and GitHub Actions CI)
-- **Pilot Scope Boundary (Strictly Clean CSV):** Out of scope are data-cleaning pipelines (missing-value imputation, bulk recoding, computed-column transforms, row filtering), `.omv` binary parsing, cloud SaaS, or raw-row chat wrappers. Major architecture forks (pure Python `scipy`/`statsmodels` vs R `jmv` adapter behind `StatsEngine`) require explicit approval via `/slice-grill`.
+- **Programmatic Verifiability:** `High` (`ruff` with `PGH003`/`PGH004`/`RUF100`, `pytest -W error::ResourceWarning`, explain-id & zero-variance contract tests, `tsc --noEmit`, `vitest --run`, `npm audit`, `vite build`, isolated `8015`/`5173` smoke, and `verify-hygiene.sh --base origin/main`)
+- **Pilot Scope Boundary (Strictly Clean CSV & Pure Python):** Locked to Pure Python (`scipy`/`numpy`, optional `statsmodels` only if needed) with R `jmv` adapter deferred; out of scope remain data-cleaning pipelines, `.omv` binary parsing, cloud SaaS, or raw-row chat wrappers.
 
 ## 3. Alexandr Wang 4-Step (With Integrated Prototyping & Roadmap)
 
-- **Current Stage:** `Harden` (Milestone 3 clean-data analysis slices in `docs/ROADMAP.md`, `<= 400` net logic LoC per slice, split `.a`/`.b`/`.c` as needed)
+- **Current Stage:** `Harden` (`S4.0` Hardening Wave -> `S4.1`-`S4.3` Non-Parametric Parity -> `S4.4.a/.b/.c` Linear Regression, `<= 400` net logic LoC per slice)
 - **Named Real User:** Maulana Abdul Aziz (solo Informatics student on 15 GiB RAM Omarchy Linux, free-first budget `< Rp200k/month`)
-- **Prototype Fork Settled (if `0 -> 1`):** `N/A (proven reference: Jamovi desktop UX)`
+- **Prototype Fork Settled (if `0 -> 1`):** `N/A (proven reference: Jamovi desktop UX + Pure Python)`
 
 ## 4. AI Project Health Scorecard (Gates A-H)
 

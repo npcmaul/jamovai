@@ -192,8 +192,13 @@ def generate_independent_ttest_syntax(
         "g1 = np.asarray(grouped[GROUP_1], dtype=np.float64)",
         "g2 = np.asarray(grouped[GROUP_2], dtype=np.float64)",
         "n1, n2 = g1.size, g2.size",
-        "m1, m2 = float(g1.mean()), float(g2.mean())",
-        "s1, s2 = float(g1.std(ddof=1)), float(g2.std(ddof=1))",
+        "def group_moments(arr):",
+        "    if float(np.ptp(arr)) == 0.0:",
+        "        constant = float(arr[0])",
+        "        return (0.0 if constant == 0.0 else constant), 0.0",
+        "    return float(arr.mean()), float(arr.std(ddof=1))",
+        "m1, s1 = group_moments(g1)",
+        "m2, s2 = group_moments(g2)",
         "mean_diff = m1 - m2",
         "df_pooled = n1 + n2 - 2",
         "s_pooled = math.sqrt(((n1 - 1) * s1**2 + (n2 - 1) * s2**2) / df_pooled)",
@@ -208,13 +213,19 @@ def generate_independent_ttest_syntax(
             [
                 "",
                 "# Student's independent samples t-test (equal variances assumed)",
-                "student = stats.ttest_ind(g1, g2, equal_var=True)",
-                "se_student = s_pooled * math.sqrt(1.0 / n1 + 1.0 / n2)",
+                "if s_pooled == 0.0:",
+                "    student_stat, student_p, se_student = (",
+                "        (0.0, 1.0, 0.0) if mean_diff == 0.0 else (float('inf'), 0.0, 0.0)",
+                "    )",
+                "else:",
+                "    student = stats.ttest_ind(g1, g2, equal_var=True)",
+                "    student_stat, student_p = float(student.statistic), float(student.pvalue)",
+                "    se_student = s_pooled * math.sqrt(1.0 / n1 + 1.0 / n2)",
                 "t_crit_s = float(stats.t.ppf(0.975, df_pooled))",
                 "ci_s = (mean_diff - t_crit_s * se_student, mean_diff + t_crit_s * se_student)",
                 "print(",
-                "    f\"Student's t: t={student.statistic:.3f}, df={df_pooled}, \"",
-                "    f'p={student.pvalue:.5f}, 95% CI=[{ci_s[0]:.2f}, {ci_s[1]:.2f}]'",
+                "    f\"Student's t: t={student_stat:.3f}, df={df_pooled}, \"",
+                "    f'p={student_p:.5f}, 95% CI=[{ci_s[0]:.2f}, {ci_s[1]:.2f}]'",
                 ")",
             ]
         )
@@ -257,10 +268,14 @@ def generate_independent_ttest_syntax(
             [
                 "",
                 "# Homogeneity of variances (classic Levene's test, center='mean')",
-                "lev = stats.levene(g1, g2, center='mean')",
+                "if s1 == 0.0 and s2 == 0.0:",
+                "    lev_stat, lev_p = 0.0, 1.0",
+                "else:",
+                "    lev = stats.levene(g1, g2, center='mean')",
+                "    lev_stat, lev_p = float(lev.statistic), float(lev.pvalue)",
                 "print(",
-                "    f'Levene (mean): F={lev.statistic:.3f}, '",
-                "    f'df=(1, {df_pooled}), p={lev.pvalue:.5f}'",
+                "    f'Levene (mean): F={lev_stat:.3f}, '",
+                "    f'df=(1, {df_pooled}), p={lev_p:.5f}'",
                 ")",
             ]
         )
@@ -270,19 +285,18 @@ def generate_independent_ttest_syntax(
             [
                 "",
                 "# Normality test (Shapiro-Wilk on pooled within-group residuals + each group)",
+                "def safe_shapiro(arr):",
+                "    if float(np.ptp(arr)) == 0.0:",
+                "        return 1.0, 1.0",
+                "    res = stats.shapiro(arr)",
+                "    return float(res.statistic), float(res.pvalue)",
                 "residuals = np.concatenate([g1 - m1, g2 - m2])",
-                "sh_res = stats.shapiro(residuals)",
-                "sh_g1 = stats.shapiro(g1)",
-                "sh_g2 = stats.shapiro(g2)",
-                "print(f'Shapiro-Wilk residuals: W={sh_res.statistic:.3f}, p={sh_res.pvalue:.5f}')",
-                (
-                    "print(f'Shapiro-Wilk {GROUP_1_LABEL}: "
-                    "W={sh_g1.statistic:.3f}, p={sh_g1.pvalue:.5f}')"
-                ),
-                (
-                    "print(f'Shapiro-Wilk {GROUP_2_LABEL}: "
-                    "W={sh_g2.statistic:.3f}, p={sh_g2.pvalue:.5f}')"
-                ),
+                "sh_res_w, sh_res_p = safe_shapiro(residuals)",
+                "sh_g1_w, sh_g1_p = safe_shapiro(g1)",
+                "sh_g2_w, sh_g2_p = safe_shapiro(g2)",
+                "print(f'Shapiro-Wilk residuals: W={sh_res_w:.3f}, p={sh_res_p:.5f}')",
+                "print(f'Shapiro-Wilk {GROUP_1_LABEL}: W={sh_g1_w:.3f}, p={sh_g1_p:.5f}')",
+                "print(f'Shapiro-Wilk {GROUP_2_LABEL}: W={sh_g2_w:.3f}, p={sh_g2_p:.5f}')",
             ]
         )
 
@@ -607,8 +621,13 @@ def generate_descriptives_syntax(
     stat_specs: list[tuple[bool, str, str, int]] = [
         (options.mean, "mean", "np.mean", 1),
         (options.median, "median", "np.median", 1),
-        (options.sd, "sd", "lambda a: np.std(a, ddof=1)", 2),
-        (options.se, "se", "lambda a: np.std(a, ddof=1) / math.sqrt(a.size)", 2),
+        (options.sd, "sd", "lambda a: 0.0 if float(np.ptp(a)) == 0.0 else np.std(a, ddof=1)", 2),
+        (
+            options.se,
+            "se",
+            "lambda a: 0.0 if float(np.ptp(a)) == 0.0 else np.std(a, ddof=1) / math.sqrt(a.size)",
+            2,
+        ),
         (options.minimum, "min", "np.min", 1),
         (options.maximum, "max", "np.max", 1),
         (options.quartiles, "q1", "lambda a: np.percentile(a, 25.0)", 1),
@@ -846,9 +865,13 @@ def generate_paired_ttest_syntax(
         "difference = v1 - v2",
         "n = int(difference.size)",
         "df = float(n - 1)",
-        "mean_diff = float(difference.mean())",
-        "sd_diff = float(difference.std(ddof=1))",
-        "se_diff = sd_diff / math.sqrt(n)",
+        "if float(np.ptp(difference)) == 0.0:",
+        "    constant = float(difference[0])",
+        "    mean_diff, sd_diff, se_diff = (0.0 if constant == 0.0 else constant), 0.0, 0.0",
+        "else:",
+        "    mean_diff = float(difference.mean())",
+        "    sd_diff = float(difference.std(ddof=1))",
+        "    se_diff = sd_diff / math.sqrt(n)",
         "",
         "print(f'Paired Descriptives:')",
         "print(f'  {VARIABLE_1_LABEL}: n={n}, mean={v1.mean():.3f}, sd={v1.std(ddof=1):.3f}')",

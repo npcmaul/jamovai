@@ -306,15 +306,17 @@ function isAbortError(error: unknown): boolean {
     : error instanceof Error && error.name === "AbortError";
 }
 
-const ALL_ANALYSES: AnalysisId[] = [
-  "descriptives",
-  "independent_ttest",
-  "one_way_anova",
-  "paired_ttest",
-  "one_sample_ttest",
-  "correlation_matrix",
-  "chi_square",
-];
+const ANALYSIS_REGISTRY = {
+  descriptives: true,
+  independent_ttest: true,
+  one_way_anova: true,
+  paired_ttest: true,
+  one_sample_ttest: true,
+  correlation_matrix: true,
+  chi_square: true,
+} as const satisfies Record<AnalysisId, true>;
+
+export const ALL_ANALYSES = Object.keys(ANALYSIS_REGISTRY) as AnalysisId[];
 
 const analysisControllers: Partial<Record<AnalysisId, AbortController>> = {};
 const analysisSeqs: Record<AnalysisId, number> = {
@@ -1501,6 +1503,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     pendingVariableMutationCount = 0;
     datasetMutationQueue = Promise.resolve();
     set({
+      ...INITIAL_WORKSPACE_STATE,
       ...initialDataState,
       options: { ...DEFAULT_TTEST_OPTIONS },
       descriptivesOptions: { ...DEFAULT_DESCRIPTIVES_OPTIONS },
@@ -1512,3 +1515,5 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
   },
 }));
+
+const INITIAL_WORKSPACE_STATE = useWorkspaceStore.getState();

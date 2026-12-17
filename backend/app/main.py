@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
@@ -129,7 +129,7 @@ def create_app(
         return updated
 
     @app.post("/api/datasets/upload", response_model=DatasetPreviewResponse, status_code=201)
-    async def upload_dataset(file: UploadFile = File(...)) -> DatasetPreviewResponse:  # noqa: B008
+    async def upload_dataset(file: Annotated[UploadFile, File(...)]) -> DatasetPreviewResponse:
         filename = file.filename or "uploaded.csv"
         if not filename.lower().endswith(".csv"):
             raise HTTPException(status_code=400, detail="Only .csv files are supported.")

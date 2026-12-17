@@ -109,7 +109,7 @@ def get_env_file_path() -> Path:
 def load_env_settings(env_file: Path | None = None) -> EnvSettings:
     """Load typed settings from process env + consolidated root .env file."""
     target = env_file if env_file is not None else get_env_file_path()
-    return EnvSettings(_env_file=str(target))  # type: ignore[call-arg]
+    return EnvSettings(_env_file=str(target))
 
 
 def get_settings_path() -> Path:

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useWorkspaceStore } from "../src/store/workspaceStore";
-import type { IndependentTTestResponse } from "../src/types/api";
+import { ALL_ANALYSES, useWorkspaceStore, type WorkspaceState } from "../src/store/workspaceStore";
+import type { AnalysisId, IndependentTTestResponse } from "../src/types/api";
 
 function makeTTestResponse(cohensD: number | null, computeMs: number): IndependentTTestResponse {
   return {
@@ -133,4 +133,108 @@ describe("workspaceStore reactive analysis and cancellation", () => {
     expect(useWorkspaceStore.getState().options.cohens_d).toBe(false);
     expect(useWorkspaceStore.getState().options.shapiro_wilk).toBe(false);
   });
+
+  it("derives ALL_ANALYSES across every AnalysisId", () => {
+    expect([...ALL_ANALYSES].sort()).toEqual([
+      "chi_square",
+      "correlation_matrix",
+      "descriptives",
+      "independent_ttest",
+      "one_sample_ttest",
+      "one_way_anova",
+      "paired_ttest",
+    ]);
+  });
+
+  const ABORT_CASES: Record<
+    AnalysisId,
+    {
+      resultKey: keyof WorkspaceState;
+      trigger: () => Promise<void>;
+    }
+  > = {
+    descriptives: {
+      resultKey: "descriptivesResult",
+      trigger: () => useWorkspaceStore.getState().runDescriptivesAnalysis(),
+    },
+    independent_ttest: {
+      resultKey: "result",
+      trigger: () => useWorkspaceStore.getState().runAnalysis(),
+    },
+    one_way_anova: {
+      resultKey: "anovaResult",
+      trigger: () => useWorkspaceStore.getState().runAnovaAnalysis(),
+    },
+    paired_ttest: {
+      resultKey: "pairedResult",
+      trigger: () => useWorkspaceStore.getState().runPairedAnalysis(),
+    },
+    one_sample_ttest: {
+      resultKey: "oneSampleResult",
+      trigger: () => useWorkspaceStore.getState().runOneSampleAnalysis(),
+    },
+    correlation_matrix: {
+      resultKey: "correlationResult",
+      trigger: () => useWorkspaceStore.getState().runCorrelationAnalysis(),
+    },
+    chi_square: {
+      resultKey: "chiSquareResult",
+      trigger: () => useWorkspaceStore.getState().runChiSquareAnalysis(),
+    },
+  };
+
+  it.each(ALL_ANALYSES)(
+    "aborts in-flight %s request on dataset transition and blocks stale responses",
+    async (analysisId) => {
+      useWorkspaceStore.setState({
+        activeDatasetId: "study_scores",
+        dependentVar: "exam_score",
+        groupingVar: "study_method",
+        descriptivesVariables: ["exam_score"],
+        pairedVariable1: "before",
+        pairedVariable2: "after",
+        oneSampleVariable: "exam_score",
+        oneSampleTestValue: 80,
+        correlationVariables: ["x", "y"],
+        chiSquareRowVar: "row_var",
+        chiSquareColVar: "col_var",
+      });
+
+      let analyzeSignal: AbortSignal | undefined;
+      let resolveAnalyze!: (resp: Response) => void;
+
+      const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.includes("/api/analyze/")) {
+          analyzeSignal = init?.signal ?? undefined;
+          return new Promise<Response>((resolve) => {
+            resolveAnalyze = resolve;
+          });
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: "dataset switch" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const { resultKey, trigger } = ABORT_CASES[analysisId];
+      const inFlight = trigger();
+      expect(analyzeSignal?.aborted).toBe(false);
+
+      await useWorkspaceStore.getState().selectDataset("other_ds");
+      expect(analyzeSignal?.aborted).toBe(true);
+
+      resolveAnalyze(
+        new Response(JSON.stringify({ stale: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      await inFlight;
+
+      expect(useWorkspaceStore.getState()[resultKey]).toBeNull();
+    },
+  );
 });

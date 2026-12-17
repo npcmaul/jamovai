@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from typing import Protocol
+from typing import Literal, Protocol
 
 import numpy as np
 from scipy import stats as scipy_stats
@@ -38,6 +38,7 @@ from app.stats.primitives import (
     canonical_group_key,
     compute_boxplot_group,
     compute_group_descriptives,
+    compute_sample_moments,
     to_finite_float,
 )
 from app.stats.syntax import build_syntax_metadata, generate_independent_ttest_syntax
@@ -200,8 +201,8 @@ class SciPyStatsEngine:
             )
 
         n1, n2 = int(g1.size), int(g2.size)
-        mean1, mean2 = float(np.mean(g1)), float(np.mean(g2))
-        s1, s2 = float(np.std(g1, ddof=1)), float(np.std(g2, ddof=1))
+        mean1, s1, _ = compute_sample_moments(g1)
+        mean2, s2, _ = compute_sample_moments(g2)
         mean_diff = mean1 - mean2
 
         df_pooled = n1 + n2 - 2
@@ -368,7 +369,7 @@ class SciPyStatsEngine:
         )
 
         equal_variance_violated = levene_result.violated if levene_result is not None else None
-        recommended_test: str | None = None
+        recommended_test: Literal["student", "welch"] | None = None
         if equal_variance_violated is not None:
             recommended_test = "welch" if equal_variance_violated else "student"
 
@@ -377,7 +378,7 @@ class SciPyStatsEngine:
             equal_variance_violated=equal_variance_violated,
             shapiro_p_min=shapiro_result.p_min if shapiro_result is not None else None,
             normality_violated=shapiro_result.violated if shapiro_result is not None else None,
-            recommended_test=recommended_test,  # type: ignore[arg-type]
+            recommended_test=recommended_test,
         )
 
         compute_ms = round((time.perf_counter() - start) * 1000.0, 3)

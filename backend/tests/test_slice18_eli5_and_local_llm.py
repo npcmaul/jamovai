@@ -26,6 +26,7 @@ from app.schemas.explain import (
     ExplainGroupSummary,
     ExplainResultsSummary,
     ExplainTarget,
+    ExplainTargetKind,
 )
 
 FORBIDDEN_ELI5_PATTERNS = [
@@ -62,7 +63,7 @@ FORBIDDEN_ELI5_PATTERNS = [
 
 def _make_eli5_payload(
     target_id: str,
-    kind: str,
+    kind: ExplainTargetKind,
     label: str,
     *,
     revision_step: int,
@@ -79,7 +80,7 @@ def _make_eli5_payload(
         "dataset_loaded": dataset_loaded,
         "target": ExplainTarget(
             id=target_id,
-            kind=kind,  # type: ignore[arg-type]
+            kind=kind,
             label=label,
             parent_component="Workspace",
         ),
