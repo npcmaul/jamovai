@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.config import get_cache_path
-from app.schemas.explain import ExplainContextPayload
+from app.schemas.explain import ExplainContextPayload, ExplainLanguage
 
 SEED_STATIC_CONCEPTS: dict[str, str] = {
     "ttest.option.student_t": (
@@ -203,6 +203,7 @@ SEED_STATIC_CONCEPTS: dict[str, str] = {
 class StaticConceptEntry:
     concept_id: str
     text: str
+    language: ExplainLanguage = "en"
     audio_pcm: bytes | None = None
     sample_rate: int | None = None
     updated_at: float = 0.0
@@ -217,6 +218,7 @@ class CachedAudioEntry:
     sample_rate: int
     audio_pcm: bytes
     updated_at: float
+    language: ExplainLanguage = "en"
 
 
 def _format_speed_key(speed: float) -> str:
@@ -240,6 +242,53 @@ def should_use_tier1_cache(payload: ExplainContextPayload) -> bool:
     if payload.target.kind == "option_control" and payload.results_summary is None:
         return True
     return False
+
+
+_CONCEPTS_SCHEMA_SQL = """
+    CREATE TABLE IF NOT EXISTS static_concepts (
+        concept_id TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'en',
+        text TEXT NOT NULL,
+        audio_pcm BLOB,
+        sample_rate INTEGER,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (concept_id, language)
+    )
+"""
+
+_AUDIO_SCHEMA_SQL = """
+    CREATE TABLE IF NOT EXISTS static_concept_audio (
+        concept_id TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'en',
+        provider TEXT NOT NULL,
+        voice TEXT NOT NULL,
+        speed_key TEXT NOT NULL,
+        sample_rate INTEGER NOT NULL,
+        audio_pcm BLOB NOT NULL,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (concept_id, language, provider, voice, speed_key)
+    )
+"""
+
+
+def _ensure_language_partitioned_table(
+    conn: sqlite3.Connection,
+    table: str,
+    create_sql: str,
+    legacy_columns: str,
+) -> None:
+    cols = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if not cols:
+        conn.execute(create_sql)
+        return
+    if "language" in cols:
+        return
+    legacy = f"{table}_legacy"
+    conn.execute(f"DROP TABLE IF EXISTS {legacy}")
+    conn.execute(f"ALTER TABLE {table} RENAME TO {legacy}")
+    conn.execute(create_sql)
+    conn.execute(f"INSERT INTO {table} ({legacy_columns}) SELECT {legacy_columns} FROM {legacy}")
+    conn.execute(f"DROP TABLE {legacy}")
 
 
 class StaticConceptCache:
@@ -269,61 +318,55 @@ class StaticConceptCache:
                 return
             now = time.time()
             with contextlib.closing(self._connect(target)) as conn, conn:
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS static_concepts (
-                        concept_id TEXT PRIMARY KEY,
-                        text TEXT NOT NULL,
-                        audio_pcm BLOB,
-                        sample_rate INTEGER,
-                        updated_at REAL NOT NULL
-                    )
-                    """
+                _ensure_language_partitioned_table(
+                    conn,
+                    "static_concepts",
+                    _CONCEPTS_SCHEMA_SQL,
+                    "concept_id, text, audio_pcm, sample_rate, updated_at",
                 )
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS static_concept_audio (
-                        concept_id TEXT NOT NULL,
-                        provider TEXT NOT NULL,
-                        voice TEXT NOT NULL,
-                        speed_key TEXT NOT NULL,
-                        sample_rate INTEGER NOT NULL,
-                        audio_pcm BLOB NOT NULL,
-                        updated_at REAL NOT NULL,
-                        PRIMARY KEY (concept_id, provider, voice, speed_key)
-                    )
-                    """
+                _ensure_language_partitioned_table(
+                    conn,
+                    "static_concept_audio",
+                    _AUDIO_SCHEMA_SQL,
+                    "concept_id, provider, voice, speed_key, sample_rate, audio_pcm, updated_at",
                 )
                 conn.executemany(
                     """
                     INSERT OR IGNORE INTO static_concepts
-                        (concept_id, text, audio_pcm, sample_rate, updated_at)
-                    VALUES (?, ?, NULL, NULL, ?)
+                        (concept_id, language, text, audio_pcm, sample_rate, updated_at)
+                    VALUES (?, 'en', ?, NULL, NULL, ?)
                     """,
                     [(cid, text, now) for cid, text in SEED_STATIC_CONCEPTS.items()],
                 )
                 conn.commit()
             self._initialized_path = target
 
-    def get(self, concept_id: str) -> StaticConceptEntry | None:
+    def get(
+        self,
+        concept_id: str,
+        *,
+        language: ExplainLanguage = "en",
+    ) -> StaticConceptEntry | None:
         self._ensure_initialized()
         with self._lock, contextlib.closing(self._connect(self.path)) as conn, conn:
             row = conn.execute(
                 """
-                SELECT concept_id, text, audio_pcm, sample_rate, updated_at
+                SELECT concept_id, language, text, audio_pcm, sample_rate, updated_at
                 FROM static_concepts
-                WHERE concept_id = ?
+                WHERE concept_id = ? AND language = ?
                 """,
-                (concept_id,),
+                (concept_id, language),
             ).fetchone()
         if row is None:
             return None
+        row_lang: ExplainLanguage = "id" if row[1] == "id" else "en"
         return StaticConceptEntry(
             concept_id=str(row[0]),
-            text=str(row[1]),
-            audio_pcm=bytes(row[2]) if row[2] is not None else None,
-            sample_rate=int(row[3]) if row[3] is not None else None,
-            updated_at=float(row[4]),
+            language=row_lang,
+            text=str(row[2]),
+            audio_pcm=bytes(row[3]) if row[3] is not None else None,
+            sample_rate=int(row[4]) if row[4] is not None else None,
+            updated_at=float(row[5]),
         )
 
     def put(
@@ -331,6 +374,7 @@ class StaticConceptCache:
         concept_id: str,
         text: str,
         *,
+        language: ExplainLanguage = "en",
         audio_pcm: bytes | None = None,
         sample_rate: int | None = None,
     ) -> None:
@@ -339,15 +383,16 @@ class StaticConceptCache:
         with self._lock, contextlib.closing(self._connect(self.path)) as conn, conn:
             conn.execute(
                 """
-                INSERT INTO static_concepts (concept_id, text, audio_pcm, sample_rate, updated_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(concept_id) DO UPDATE SET
+                INSERT INTO static_concepts
+                    (concept_id, language, text, audio_pcm, sample_rate, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(concept_id, language) DO UPDATE SET
                     text = excluded.text,
                     audio_pcm = excluded.audio_pcm,
                     sample_rate = excluded.sample_rate,
                     updated_at = excluded.updated_at
                 """,
-                (concept_id, text, audio_pcm, sample_rate, now),
+                (concept_id, language, text, audio_pcm, sample_rate, now),
             )
             conn.commit()
 
@@ -357,28 +402,34 @@ class StaticConceptCache:
         provider: str,
         voice: str,
         speed: float,
+        *,
+        language: ExplainLanguage = "en",
     ) -> CachedAudioEntry | None:
         self._ensure_initialized()
         speed_key = _format_speed_key(speed)
         with self._lock, contextlib.closing(self._connect(self.path)) as conn, conn:
             row = conn.execute(
                 """
-                SELECT concept_id, provider, voice, speed_key, sample_rate, audio_pcm, updated_at
+                SELECT concept_id, language, provider, voice, speed_key, sample_rate, audio_pcm,
+                    updated_at
                 FROM static_concept_audio
-                WHERE concept_id = ? AND provider = ? AND voice = ? AND speed_key = ?
+                WHERE concept_id = ? AND language = ? AND provider = ? AND voice = ?
+                    AND speed_key = ?
                 """,
-                (concept_id, provider, voice, speed_key),
+                (concept_id, language, provider, voice, speed_key),
             ).fetchone()
         if row is None:
             return None
+        row_lang: ExplainLanguage = "id" if row[1] == "id" else "en"
         return CachedAudioEntry(
             concept_id=str(row[0]),
-            provider=str(row[1]),
-            voice=str(row[2]),
-            speed_key=str(row[3]),
-            sample_rate=int(row[4]),
-            audio_pcm=bytes(row[5]),
-            updated_at=float(row[6]),
+            language=row_lang,
+            provider=str(row[2]),
+            voice=str(row[3]),
+            speed_key=str(row[4]),
+            sample_rate=int(row[5]),
+            audio_pcm=bytes(row[6]),
+            updated_at=float(row[7]),
         )
 
     def put_audio(
@@ -389,6 +440,8 @@ class StaticConceptCache:
         speed: float,
         sample_rate: int,
         audio_pcm: bytes,
+        *,
+        language: ExplainLanguage = "en",
     ) -> None:
         self._ensure_initialized()
         speed_key = _format_speed_key(speed)
@@ -397,13 +450,14 @@ class StaticConceptCache:
             conn.execute(
                 """
                 INSERT INTO static_concept_audio
-                    (concept_id, provider, voice, speed_key, sample_rate, audio_pcm, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(concept_id, provider, voice, speed_key) DO UPDATE SET
+                    (concept_id, language, provider, voice, speed_key, sample_rate, audio_pcm,
+                     updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(concept_id, language, provider, voice, speed_key) DO UPDATE SET
                     sample_rate = excluded.sample_rate,
                     audio_pcm = excluded.audio_pcm,
                     updated_at = excluded.updated_at
                 """,
-                (concept_id, provider, voice, speed_key, sample_rate, audio_pcm, now),
+                (concept_id, language, provider, voice, speed_key, sample_rate, audio_pcm, now),
             )
             conn.commit()

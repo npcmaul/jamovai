@@ -31,6 +31,32 @@ _RE_CHI_SQ = re.compile(r"(?:χ²|χ\^2|chi\^2)", re.IGNORECASE)
 _RE_WHITESPACE = re.compile(r"\s+")
 
 
+_SPEECH_TERMS: dict[str, dict[str, str]] = {
+    "en": {
+        "gte": "greater than or equal to",
+        "lte": "less than or equal to",
+        "lt": "less than",
+        "gt": "greater than",
+        "eq": "equals",
+        "chi_sq": "chi squared",
+        "neq": " not equal to ",
+        "pm": " plus or minus ",
+        "minus": " minus ",
+    },
+    "id": {
+        "gte": "lebih besar atau sama dengan",
+        "lte": "lebih kecil atau sama dengan",
+        "lt": "kurang dari",
+        "gt": "lebih dari",
+        "eq": "sama dengan",
+        "chi_sq": "chi kuadrat",
+        "neq": " tidak sama dengan ",
+        "pm": " kurang lebih ",
+        "minus": " minus ",
+    },
+}
+
+
 def _normalize_leading_dot(match: re.Match[str], operator_phrase: str) -> str:
     raw_num = match.group(0)
     digits = match.group(1)
@@ -41,11 +67,12 @@ def _normalize_leading_dot(match: re.Match[str], operator_phrase: str) -> str:
     return f"p {operator_phrase} {digits}"
 
 
-def sanitize_for_speech(text: str) -> str:
+def sanitize_for_speech(text: str, language: str = "en") -> str:
     """Strip Markdown syntax and normalize statistical math notation for spoken TTS."""
     if not text:
         return ""
 
+    terms = _SPEECH_TERMS["id" if language == "id" else "en"]
     out = text
     out = _RE_THINK_BLOCK.sub("", out)
     out = _RE_THINK_TAG.sub("", out)
@@ -57,33 +84,33 @@ def sanitize_for_speech(text: str) -> str:
     out = out.replace("`", "")
 
     # Statistical p-value expressions
-    out = _RE_P_GTE.sub(lambda m: _normalize_leading_dot(m, "greater than or equal to"), out)
-    out = _RE_P_LTE.sub(lambda m: _normalize_leading_dot(m, "less than or equal to"), out)
-    out = _RE_P_LT_DOT.sub(r"p less than 0.\1", out)
-    out = _RE_P_LT.sub(r"p less than \1", out)
-    out = _RE_P_GT_DOT.sub(r"p greater than 0.\1", out)
-    out = _RE_P_GT.sub(r"p greater than \1", out)
-    out = _RE_P_EQ_DOT.sub(r"p equals 0.\1", out)
-    out = _RE_P_EQ.sub(r"p equals \1", out)
+    out = _RE_P_GTE.sub(lambda m: _normalize_leading_dot(m, terms["gte"]), out)
+    out = _RE_P_LTE.sub(lambda m: _normalize_leading_dot(m, terms["lte"]), out)
+    out = _RE_P_LT_DOT.sub(rf"p {terms['lt']} 0.\1", out)
+    out = _RE_P_LT.sub(rf"p {terms['lt']} \1", out)
+    out = _RE_P_GT_DOT.sub(rf"p {terms['gt']} 0.\1", out)
+    out = _RE_P_GT.sub(rf"p {terms['gt']} \1", out)
+    out = _RE_P_EQ_DOT.sub(rf"p {terms['eq']} 0.\1", out)
+    out = _RE_P_EQ.sub(rf"p {terms['eq']} \1", out)
 
-    out = _RE_P_GTE_BARE.sub("p greater than or equal to", out)
-    out = _RE_P_LTE_BARE.sub("p less than or equal to", out)
-    out = _RE_P_EQ_BARE.sub("p equals", out)
+    out = _RE_P_GTE_BARE.sub(f"p {terms['gte']}", out)
+    out = _RE_P_LTE_BARE.sub(f"p {terms['lte']}", out)
+    out = _RE_P_EQ_BARE.sub(f"p {terms['eq']}", out)
 
     # Greek & mathematical symbols
-    out = _RE_CHI_SQ.sub("chi squared", out)
+    out = _RE_CHI_SQ.sub(terms["chi_sq"], out)
     replacements = (
         ("α", "alpha"),
         ("β", "beta"),
         ("μ", "mu"),
         ("σ", "sigma"),
-        ("≥", " greater than or equal to "),
-        ("≤", " less than or equal to "),
-        (">=", " greater than or equal to "),
-        ("<=", " less than or equal to "),
-        ("≠", " not equal to "),
-        ("±", " plus or minus "),
-        ("−", " minus "),
+        ("≥", f" {terms['gte']} "),
+        ("≤", f" {terms['lte']} "),
+        (">=", f" {terms['gte']} "),
+        ("<=", f" {terms['lte']} "),
+        ("≠", terms["neq"]),
+        ("±", terms["pm"]),
+        ("−", terms["minus"]),
     )
     for symbol, spoken in replacements:
         out = out.replace(symbol, spoken)
@@ -148,8 +175,9 @@ def _find_clause_boundary(buffer: str, max_clause_chars: int) -> int | None:
 class ClauseChunker:
     """Incremental sentence/clause chunker that sanitizes each emitted speech unit."""
 
-    def __init__(self, max_clause_chars: int = 120) -> None:
+    def __init__(self, max_clause_chars: int = 120, language: str = "en") -> None:
         self._max_clause_chars = max(40, max_clause_chars)
+        self._language = language
         self._buffer = ""
 
     def push(self, delta: str) -> list[str]:
@@ -167,7 +195,7 @@ class ClauseChunker:
 
             raw_chunk = self._buffer[:split_at]
             self._buffer = self._buffer[split_at:].lstrip()
-            cleaned = sanitize_for_speech(raw_chunk)
+            cleaned = sanitize_for_speech(raw_chunk, language=self._language)
             if cleaned:
                 emitted.append(cleaned)
 
@@ -177,6 +205,6 @@ class ClauseChunker:
         if not self._buffer.strip():
             self._buffer = ""
             return []
-        cleaned = sanitize_for_speech(self._buffer)
+        cleaned = sanitize_for_speech(self._buffer, language=self._language)
         self._buffer = ""
         return [cleaned] if cleaned else []

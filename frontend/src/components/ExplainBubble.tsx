@@ -12,49 +12,52 @@ import {
 } from "@floating-ui/react";
 import { Loader2, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { type TranslationKey, useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import type { ComprehensionTier, RefinementDirection } from "../types/explain";
 
 const COMPREHENSION_OPTIONS: {
   tier: Exclude<ComprehensionTier, "initial">;
-  label: string;
+  labelKey: TranslationKey;
 }[] = [
-  { tier: "understand", label: "I understand" },
-  { tier: "partial", label: "I understand a little" },
-  { tier: "confused", label: "I don't understand" },
+  { tier: "understand", labelKey: "explain.understand" },
+  { tier: "partial", labelKey: "explain.partial" },
+  { tier: "confused", labelKey: "explain.confused" },
 ];
 
 const EXPLAIN_AGAIN_OPTIONS: {
   direction: Exclude<RefinementDirection, "none">;
-  label: string;
+  labelKey: TranslationKey;
 }[] = [
-  { direction: "simpler", label: "Simpler" },
-  { direction: "technical", label: "More technical" },
+  { direction: "simpler", labelKey: "explain.simpler" },
+  { direction: "technical", labelKey: "explain.technical" },
 ];
 
 function resolveLevelBadge(
   tier: ComprehensionTier,
   direction: RefinementDirection,
   revisionStep: number,
-): { label: "ELI5" | "Plain" | "Guided" | "Technical"; isSimple: boolean } | null {
+): { labelKey: TranslationKey; isSimple: boolean } | null {
   if (tier === "initial" && direction === "none" && revisionStep === 0) {
     return null;
   }
   if (tier === "confused" && (direction === "simpler" || revisionStep >= 2)) {
-    return { label: "ELI5", isSimple: true };
+    return { labelKey: "explain.badge.eli5", isSimple: true };
   }
   if (tier === "confused" || (tier === "partial" && direction === "simpler")) {
-    return { label: "Plain", isSimple: true };
+    return { labelKey: "explain.badge.plain", isSimple: true };
   }
   if (tier === "partial" && direction !== "technical") {
-    return { label: "Guided", isSimple: false };
+    return { labelKey: "explain.badge.guided", isSimple: false };
   }
-  return { label: "Technical", isSimple: false };
+  return { labelKey: "explain.badge.technical", isSimple: false };
 }
 
 export function ExplainBubble() {
+  const { language, t } = useT();
   const isOpen = useExplainStore((s) => s.isOpen);
   const status = useExplainStore((s) => s.status);
+  const source = useExplainStore((s) => s.source);
   const activeTarget = useExplainStore((s) => s.activeTarget);
   const anchorElement = useExplainStore((s) => s.anchorElement);
   const anchorRect = useExplainStore((s) => s.anchorRect);
@@ -109,7 +112,12 @@ export function ExplainBubble() {
 
   const dismiss = useDismiss(context, {
     escapeKey: true,
-    outsidePress: (event) => !(event.ctrlKey || event.metaKey),
+    outsidePress: (event) =>
+      !(event.ctrlKey || event.metaKey) &&
+      !(
+        event.target instanceof Element &&
+        event.target.closest('[data-testid="language-toggle"]')
+      ),
   });
   const { getFloatingProps } = useInteractions([dismiss]);
 
@@ -138,7 +146,7 @@ export function ExplainBubble() {
         {...getFloatingProps()}
         role="dialog"
         aria-modal="false"
-        aria-label={activeTarget ? `Explanation for ${activeTarget.label}` : "Explanation"}
+        aria-label={activeTarget ? `${t("explain.forPrefix")}${activeTarget.label}` : t("explain.title")}
         data-testid="explain-bubble"
         className="z-50 w-[min(24rem,calc(100vw-24px))] rounded-2xl border backdrop-blur-md"
       >
@@ -161,7 +169,7 @@ export function ExplainBubble() {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <p className="truncate text-xs font-semibold tracking-tight">
-                {activeTarget?.label ?? "Explanation"}
+                {activeTarget?.label ?? t("explain.title")}
               </p>
               {levelBadge && (
                 <span
@@ -179,7 +187,7 @@ export function ExplainBubble() {
                   }
                   className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tracking-wide"
                 >
-                  {levelBadge.label}
+                  {t(levelBadge.labelKey)}
                 </span>
               )}
             </div>
@@ -195,11 +203,11 @@ export function ExplainBubble() {
               type="button"
               onClick={toggleBubbleVoice}
               aria-pressed={bubbleVoiceEnabled}
-              aria-label={bubbleVoiceEnabled ? "Stop voice playback" : "Read explanation aloud"}
+              aria-label={bubbleVoiceEnabled ? t("explain.voiceStop") : t("explain.voiceStart")}
               title={
                 bubbleVoiceEnabled
-                  ? "Stop reading aloud"
-                  : "Read this explanation aloud (off by default)"
+                  ? t("explain.voiceStopTitle")
+                  : t("explain.voiceStartTitle")
               }
               style={
                 bubbleVoiceEnabled
@@ -224,7 +232,7 @@ export function ExplainBubble() {
             <button
               type="button"
               onClick={closeBubble}
-              aria-label="Close explanation"
+              aria-label={t("explain.close")}
               style={{ color: "var(--ink-muted)" }}
               className="inline-flex h-7 w-7 items-center justify-center rounded-full transition hover:opacity-75"
             >
@@ -245,7 +253,7 @@ export function ExplainBubble() {
               className="flex items-center gap-2 text-xs"
             >
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Explaining...</span>
+              <span>{t("explain.loading")}</span>
             </div>
           ) : (
             <p
@@ -260,6 +268,16 @@ export function ExplainBubble() {
                   aria-hidden="true"
                 />
               )}
+            </p>
+          )}
+
+          {language === "id" && source === "local_context_fallback" && hasText && (
+            <p
+              data-testid="explain-offline-lang-note"
+              style={{ color: "var(--ink-muted)" }}
+              className="mt-2 text-[11px] italic"
+            >
+              {t("explain.offlineIdNote")}
             </p>
           )}
 
@@ -283,11 +301,11 @@ export function ExplainBubble() {
                   style={{ color: "var(--ink-muted)" }}
                   className="text-[11px] font-medium"
                 >
-                  Did this make sense?
+                  {t("explain.didMakeSense")}
                 </p>
                 <div
                   role="group"
-                  aria-label="Did this make sense?"
+                  aria-label={t("explain.didMakeSense")}
                   className="flex flex-wrap items-center gap-1.5"
                 >
                   {COMPREHENSION_OPTIONS.map((option) => {
@@ -314,7 +332,7 @@ export function ExplainBubble() {
                         }
                         className="rounded-full border px-2.5 py-1 text-[11px] font-medium transition hover:opacity-85 disabled:opacity-50"
                       >
-                        {option.label}
+                        {t(option.labelKey)}
                       </button>
                     );
                   })}
@@ -327,11 +345,11 @@ export function ExplainBubble() {
                   style={{ color: "var(--ink-muted)" }}
                   className="text-[11px] font-medium"
                 >
-                  Explain again?
+                  {t("explain.explainAgain")}
                 </p>
                 <div
                   role="group"
-                  aria-label="Explain again?"
+                  aria-label={t("explain.explainAgain")}
                   className="flex flex-wrap items-center gap-1.5"
                 >
                   {EXPLAIN_AGAIN_OPTIONS.map((option) => {
@@ -358,7 +376,7 @@ export function ExplainBubble() {
                         }
                         className="rounded-full border px-3 py-1 text-[11px] font-medium transition hover:opacity-85 disabled:opacity-50"
                       >
-                        {option.label}
+                        {t(option.labelKey)}
                       </button>
                     );
                   })}

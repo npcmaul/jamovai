@@ -1,39 +1,110 @@
-import { Contrast, Moon, RotateCcw, Sun, Type, X } from "lucide-react";
-import { useEffect } from "react";
+import { Contrast, Languages, Moon, RotateCcw, Sun, Type, X } from "lucide-react";
+import { type ReactNode, useEffect } from "react";
+import { type TranslationKey, useT } from "../i18n";
 import {
   type UiContrast,
   type UiFontSize,
+  type UiLanguage,
   type UiTheme,
   useUiPrefsStore,
 } from "../store/uiPrefsStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 
-const THEME_OPTIONS: { value: UiTheme; label: string }[] = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
+function OptionGroup<T extends string>({
+  icon,
+  label,
+  value,
+  options,
+  colsClass,
+  onChange,
+  t,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: T;
+  options: readonly { value: T; labelKey: TranslationKey }[];
+  colsClass: string;
+  onChange: (next: T) => void;
+  t: (key: TranslationKey) => string;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        {icon}
+        <span className="text-xs font-semibold">{label}</span>
+      </div>
+      <div
+        role="group"
+        aria-label={label}
+        style={{ backgroundColor: "var(--bg-subtle)", borderColor: "var(--border-hairline)" }}
+        className={`grid ${colsClass} gap-1 rounded-xl border p-1`}
+      >
+        {options.map((opt) => {
+          const active = value === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(opt.value)}
+              style={
+                active
+                  ? {
+                      backgroundColor: "var(--bg-surface)",
+                      color: "var(--ink-primary)",
+                      borderColor: "var(--border-hairline)",
+                    }
+                  : {
+                      backgroundColor: "transparent",
+                      color: "var(--ink-muted)",
+                      borderColor: "transparent",
+                    }
+              }
+              className="rounded-lg border px-3 py-1.5 text-xs font-medium transition"
+            >
+              {t(opt.labelKey)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const THEME_OPTIONS: { value: UiTheme; labelKey: TranslationKey }[] = [
+  { value: "light", labelKey: "settings.theme.light" },
+  { value: "dark", labelKey: "settings.theme.dark" },
 ];
 
-const FONT_SIZE_OPTIONS: { value: UiFontSize; label: string }[] = [
-  { value: "sm", label: "Small" },
-  { value: "md", label: "Medium" },
-  { value: "lg", label: "Large" },
+const FONT_SIZE_OPTIONS: { value: UiFontSize; labelKey: TranslationKey }[] = [
+  { value: "sm", labelKey: "settings.font.sm" },
+  { value: "md", labelKey: "settings.font.md" },
+  { value: "lg", labelKey: "settings.font.lg" },
 ];
 
-const CONTRAST_OPTIONS: { value: UiContrast; label: string }[] = [
-  { value: "standard", label: "Standard" },
-  { value: "high", label: "High" },
+const CONTRAST_OPTIONS: { value: UiContrast; labelKey: TranslationKey }[] = [
+  { value: "standard", labelKey: "settings.contrast.standard" },
+  { value: "high", labelKey: "settings.contrast.high" },
+];
+
+const LANGUAGE_OPTIONS: { value: UiLanguage; labelKey: TranslationKey }[] = [
+  { value: "en", labelKey: "settings.lang.en" },
+  { value: "id", labelKey: "settings.lang.id" },
 ];
 
 export function SettingsModal() {
+  const { t } = useT();
   const isOpen = useWorkspaceStore((s) => s.isSettingsOpen);
   const closeSettings = useWorkspaceStore((s) => s.closeSettings);
 
   const theme = useUiPrefsStore((s) => s.theme);
   const fontSize = useUiPrefsStore((s) => s.fontSize);
   const contrast = useUiPrefsStore((s) => s.contrast);
+  const language = useUiPrefsStore((s) => s.language);
   const setTheme = useUiPrefsStore((s) => s.setTheme);
   const setFontSize = useUiPrefsStore((s) => s.setFontSize);
   const setContrast = useUiPrefsStore((s) => s.setContrast);
+  const setLanguage = useUiPrefsStore((s) => s.setLanguage);
   const resetPrefs = useUiPrefsStore((s) => s.resetPrefs);
 
   useEffect(() => {
@@ -50,6 +121,8 @@ export function SettingsModal() {
   if (!isOpen) {
     return null;
   }
+
+  const iconStyle = { color: "var(--ink-muted)" };
 
   return (
     <div
@@ -78,17 +151,17 @@ export function SettingsModal() {
         >
           <div>
             <h2 id="settings-modal-title" className="text-sm font-semibold tracking-tight">
-              Display Settings
+              {t("settings.title")}
             </h2>
             <p style={{ color: "var(--ink-muted)" }} className="text-xs">
-              Personalize appearance, text size, and contrast
+              {t("settings.subtitle")}
             </p>
           </div>
           <button
             type="button"
             onClick={closeSettings}
-            aria-label="Close settings"
-            style={{ color: "var(--ink-muted)" }}
+            aria-label={t("settings.close")}
+            style={iconStyle}
             className="rounded-full p-1.5 transition hover:opacity-75"
           >
             <X className="h-4 w-4" />
@@ -96,144 +169,48 @@ export function SettingsModal() {
         </div>
 
         <div className="space-y-5 p-5">
-          {/* Appearance (Light / Dark) */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              {theme === "dark" ? (
-                <Moon style={{ color: "var(--ink-muted)" }} className="h-3.5 w-3.5" />
+          <OptionGroup
+            icon={
+              theme === "dark" ? (
+                <Moon style={iconStyle} className="h-3.5 w-3.5" />
               ) : (
-                <Sun style={{ color: "var(--ink-muted)" }} className="h-3.5 w-3.5" />
-              )}
-              <span className="text-xs font-semibold">Appearance</span>
-            </div>
-            <div
-              role="group"
-              aria-label="Appearance"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                borderColor: "var(--border-hairline)",
-              }}
-              className="grid grid-cols-2 gap-1 rounded-xl border p-1"
-            >
-              {THEME_OPTIONS.map((opt) => {
-                const active = theme === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setTheme(opt.value)}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: "var(--bg-surface)",
-                            color: "var(--ink-primary)",
-                            borderColor: "var(--border-hairline)",
-                          }
-                        : {
-                            backgroundColor: "transparent",
-                            color: "var(--ink-muted)",
-                            borderColor: "transparent",
-                          }
-                    }
-                    className="rounded-lg border px-3 py-1.5 text-xs font-medium transition"
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Font Size (Small / Medium / Large) */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Type style={{ color: "var(--ink-muted)" }} className="h-3.5 w-3.5" />
-              <span className="text-xs font-semibold">Font Size</span>
-            </div>
-            <div
-              role="group"
-              aria-label="Font Size"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                borderColor: "var(--border-hairline)",
-              }}
-              className="grid grid-cols-3 gap-1 rounded-xl border p-1"
-            >
-              {FONT_SIZE_OPTIONS.map((opt) => {
-                const active = fontSize === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setFontSize(opt.value)}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: "var(--bg-surface)",
-                            color: "var(--ink-primary)",
-                            borderColor: "var(--border-hairline)",
-                          }
-                        : {
-                            backgroundColor: "transparent",
-                            color: "var(--ink-muted)",
-                            borderColor: "transparent",
-                          }
-                    }
-                    className="rounded-lg border px-3 py-1.5 text-xs font-medium transition"
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Contrast (Standard / High) */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Contrast style={{ color: "var(--ink-muted)" }} className="h-3.5 w-3.5" />
-              <span className="text-xs font-semibold">Contrast</span>
-            </div>
-            <div
-              role="group"
-              aria-label="Contrast"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                borderColor: "var(--border-hairline)",
-              }}
-              className="grid grid-cols-2 gap-1 rounded-xl border p-1"
-            >
-              {CONTRAST_OPTIONS.map((opt) => {
-                const active = contrast === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setContrast(opt.value)}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: "var(--bg-surface)",
-                            color: "var(--ink-primary)",
-                            borderColor: "var(--border-hairline)",
-                          }
-                        : {
-                            backgroundColor: "transparent",
-                            color: "var(--ink-muted)",
-                            borderColor: "transparent",
-                          }
-                    }
-                    className="rounded-lg border px-3 py-1.5 text-xs font-medium transition"
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                <Sun style={iconStyle} className="h-3.5 w-3.5" />
+              )
+            }
+            label={t("settings.appearance")}
+            value={theme}
+            options={THEME_OPTIONS}
+            colsClass="grid-cols-2"
+            onChange={setTheme}
+            t={t}
+          />
+          <OptionGroup
+            icon={<Type style={iconStyle} className="h-3.5 w-3.5" />}
+            label={t("settings.fontSize")}
+            value={fontSize}
+            options={FONT_SIZE_OPTIONS}
+            colsClass="grid-cols-3"
+            onChange={setFontSize}
+            t={t}
+          />
+          <OptionGroup
+            icon={<Contrast style={iconStyle} className="h-3.5 w-3.5" />}
+            label={t("settings.contrast")}
+            value={contrast}
+            options={CONTRAST_OPTIONS}
+            colsClass="grid-cols-2"
+            onChange={setContrast}
+            t={t}
+          />
+          <OptionGroup
+            icon={<Languages style={iconStyle} className="h-3.5 w-3.5" />}
+            label={t("settings.language")}
+            value={language}
+            options={LANGUAGE_OPTIONS}
+            colsClass="grid-cols-2"
+            onChange={setLanguage}
+            t={t}
+          />
 
           <div
             style={{ borderColor: "var(--border-hairline)" }}
@@ -242,11 +219,11 @@ export function SettingsModal() {
             <button
               type="button"
               onClick={resetPrefs}
-              style={{ color: "var(--ink-muted)" }}
+              style={iconStyle}
               className="inline-flex items-center gap-1.5 text-xs font-medium transition hover:opacity-80"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>Reset defaults</span>
+              <span>{t("settings.reset")}</span>
             </button>
 
             <button
@@ -258,7 +235,7 @@ export function SettingsModal() {
               }}
               className="rounded-xl px-4 py-1.5 text-xs font-medium transition hover:opacity-90"
             >
-              Done
+              {t("settings.done")}
             </button>
           </div>
         </div>

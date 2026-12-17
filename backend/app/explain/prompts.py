@@ -209,13 +209,30 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         or payload.refinement_direction == "simpler"
     )
 
+    is_id = payload.language == "id"
+    language_directive = (
+        "LANGUAGE RULE (BAHASA INDONESIA): Respond entirely in natural, plain spoken Bahasa "
+        "Indonesia suitable for audio TTS: no Markdown formatting, no asterisks, no bullet "
+        "lists, no tables, no LaTeX, and never output <think> reasoning tags. Keep universal "
+        "APA statistical symbols intact (t, df, p, U, F, r, SD, SE, 95% CI)."
+        if is_id
+        else "Use plain spoken English only: no Markdown formatting, no asterisks, no bullet "
+        "lists, no tables, no LaTeX, and never output <think> reasoning tags."
+    )
     directives: list[str] = [ELI5_MODE_RULE] if is_eli5 else []
+    if is_eli5 and is_id:
+        directives.append(
+            "INDONESIAN ELI5 RULE: Explain in at most 2 very short everyday Bahasa Indonesia "
+            "sentences (45 words maximum) using a toy, game, or school analogy. Never use "
+            "English or Indonesian technical jargon (p-value, uji-t, deviasi standar, "
+            "derajat kebebasan, varians, distribusi, signifikan secara statistik, "
+            "interval kepercayaan, kuartil, residu, non-parametrik)."
+        )
     directives.extend(
         [
             "You are JamovAI, a concise statistical tutor speaking directly to a learner.",
             "Respond in 1 to 3 short spoken sentences suitable for audio TTS.",
-            "Use plain spoken English only: no Markdown formatting, no asterisks, no bullet "
-            "lists, no tables, no LaTeX, and never output <think> reasoning tags.",
+            language_directive,
             "Cite only numbers present in the JSON context. Never invent statistics and never "
             "reference or ask for raw dataset rows.",
         ]
@@ -263,7 +280,14 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         )
 
     if payload.comprehension_tier in _TIER_RULES:
-        directives.append(_TIER_RULES[payload.comprehension_tier])
+        if is_id and payload.comprehension_tier == "confused":
+            directives.append(
+                "COMPREHENSION TIER (CONFUSED): The learner did not understand. Rewrite "
+                "completely in plain everyday Bahasa Indonesia with zero technical jargon, very "
+                "short sentences, and a simple real-world comparison."
+            )
+        else:
+            directives.append(_TIER_RULES[payload.comprehension_tier])
     if is_simplifying and not is_eli5:
         directives.append(FORBIDDEN_SIMPLE_JARGON_RULE)
     if payload.refinement_direction == "simpler":
@@ -348,11 +372,12 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
                 directives.append(std_tmpl.format(p=diag.shapiro_p_min))
 
     context_json = payload.model_dump_json(exclude_none=True)
+    lang_suffix = ", output language: Bahasa Indonesia" if is_id else ""
     user_prompt = (
         f"Explain the clicked UI element '{payload.target.label}' (target id: {payload.target.id}, "
         f"comprehension tier: {payload.comprehension_tier}, "
         f"refinement direction: {payload.refinement_direction}, "
-        f"revision step: {payload.revision_step}) "
+        f"revision step: {payload.revision_step}{lang_suffix}) "
         f"for a {payload.user_level} learner using this structured analysis context:\n"
         f"{context_json}"
     )

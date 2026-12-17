@@ -19,11 +19,19 @@ from app.explain.fallback import build_context_aware_fallback
 from app.explain.prompts import build_explain_prompts
 from app.explain.text_pipeline import ClauseChunker, sanitize_for_speech
 from app.llm.client import LLMClient, LLMNotConfiguredError, LLMStreamError
-from app.schemas.explain import ExplainContextPayload
+from app.schemas.explain import ExplainContextPayload, ExplainLanguage
 from app.tts.base import TTSProvider, TTSUnavailableError, slice_pcm16_bytes
 from app.tts.router import TTSProviderRouter
 
 MAX_SPEAK_TEXT_CHARS = 2400
+KOKORO_ID_UNAVAILABLE_MSG = (
+    "Suara lokal Kokoro hanya mendukung bahasa Inggris; gunakan Piper atau Cloud TTS "
+    "di Pengaturan Developer untuk suara Bahasa Indonesia."
+)
+
+
+def _is_kokoro_id_blocked(language: ExplainLanguage, provider_name: str) -> bool:
+    return language == "id" and provider_name == "kokoro"
 
 
 def _resolve_tts_config(
@@ -100,12 +108,25 @@ async def handle_explain_websocket(
         voice: str,
         speed: float,
         start: float,
+        language: ExplainLanguage = "en",
     ) -> tuple[float | None, bytes, int | None]:
         """Stream synthesized audio chunks for pre-chunked clauses; return (ttfa, pcm, sr)."""
         ttfa_ms: float | None = None
         collected_pcm = bytearray()
         sample_rate_seen: int | None = None
         announced_streaming = False
+
+        if _is_kokoro_id_blocked(language, provider_name):
+            await safe_send(
+                {
+                    "type": "audio_status",
+                    "request_id": req_id,
+                    "provider": provider_name,
+                    "status": "unavailable",
+                    "message": KOKORO_ID_UNAVAILABLE_MSG,
+                }
+            )
+            return None, b"", None
 
         if not clauses:
             return None, b"", None
@@ -161,46 +182,13 @@ async def handle_explain_websocket(
 
         return ttfa_ms, bytes(collected_pcm), sample_rate_seen
 
-    async def emit_local_fallback(
-        *,
-        payload: ExplainContextPayload,
+    async def emit_audio_guard_status(
+        req_id: str,
         provider_name: str,
-        voice: str,
-        speed: float,
-        start: float,
-    ) -> None:
-        req_id = payload.request_id
-        clean_text = sanitize_for_speech(build_context_aware_fallback(payload))
-        await safe_send(
-            {
-                "type": "explain_start",
-                "request_id": req_id,
-                "source": "local_context_fallback",
-                "target_id": payload.target.id,
-                "target_label": payload.target.label,
-            }
-        )
-        await safe_send(
-            {
-                "type": "text_delta",
-                "request_id": req_id,
-                "delta": clean_text,
-            }
-        )
-        chunker = ClauseChunker()
-        clauses = chunker.push(clean_text) + chunker.flush()
-        for idx, clause in enumerate(clauses):
-            await safe_send(
-                {
-                    "type": "clause_ready",
-                    "request_id": req_id,
-                    "clause_index": idx,
-                    "text": clause,
-                }
-            )
-
-        ttfa_ms: float | None = None
-        if not payload.audio_enabled:
+        audio_enabled: bool,
+        language: ExplainLanguage,
+    ) -> bool:
+        if not audio_enabled:
             await safe_send(
                 {
                     "type": "audio_status",
@@ -210,7 +198,72 @@ async def handle_explain_websocket(
                     "message": "Voice muted",
                 }
             )
-        else:
+            return True
+        if _is_kokoro_id_blocked(language, provider_name):
+            await safe_send(
+                {
+                    "type": "audio_status",
+                    "request_id": req_id,
+                    "provider": provider_name,
+                    "status": "unavailable",
+                    "message": KOKORO_ID_UNAVAILABLE_MSG,
+                }
+            )
+            return True
+        return False
+
+    async def emit_buffered_text(
+        *,
+        payload: ExplainContextPayload,
+        source: str,
+        raw_text: str,
+        text_lang: ExplainLanguage,
+    ) -> tuple[str, list[str]]:
+        req_id = payload.request_id
+        clean_text = sanitize_for_speech(raw_text, language=text_lang)
+        await safe_send(
+            {
+                "type": "explain_start",
+                "request_id": req_id,
+                "source": source,
+                "target_id": payload.target.id,
+                "target_label": payload.target.label,
+            }
+        )
+        await safe_send({"type": "text_delta", "request_id": req_id, "delta": clean_text})
+        chunker = ClauseChunker(language=text_lang)
+        clauses = chunker.push(clean_text) + chunker.flush()
+        for idx, clause in enumerate(clauses):
+            await safe_send(
+                {"type": "clause_ready", "request_id": req_id, "clause_index": idx, "text": clause}
+            )
+        return clean_text, clauses
+
+    async def emit_local_fallback(
+        *,
+        payload: ExplainContextPayload,
+        provider_name: str,
+        voice: str,
+        speed: float,
+        start: float,
+        fallback_text_override: str | None = None,
+    ) -> None:
+        req_id = payload.request_id
+        raw_fallback = (
+            fallback_text_override
+            if fallback_text_override is not None
+            else build_context_aware_fallback(payload)
+        )
+        clean_text, clauses = await emit_buffered_text(
+            payload=payload,
+            source="local_context_fallback",
+            raw_text=raw_fallback,
+            text_lang="en",
+        )
+        ttfa_ms: float | None = None
+        if not await emit_audio_guard_status(
+            req_id, provider_name, payload.audio_enabled, payload.language
+        ):
             ttfa_ms, _, _ = await stream_clauses_audio(
                 req_id=req_id,
                 clauses=clauses,
@@ -218,6 +271,7 @@ async def handle_explain_websocket(
                 voice=voice,
                 speed=speed,
                 start=start,
+                language=payload.language,
             )
 
         latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
@@ -232,14 +286,18 @@ async def handle_explain_websocket(
             }
         )
 
-    async def run_speak_task(req_id: str, raw_text: str) -> None:
+    async def run_speak_task(
+        req_id: str,
+        raw_text: str,
+        language: ExplainLanguage = "en",
+    ) -> None:
         nonlocal active_task, active_request_id
         start = time.perf_counter()
         provider_name, voice, speed = _resolve_tts_config(tts_provider, settings_store)
 
         try:
-            clean_text = sanitize_for_speech(raw_text)
-            chunker = ClauseChunker()
+            clean_text = sanitize_for_speech(raw_text, language=language)
+            chunker = ClauseChunker(language=language)
             clauses = chunker.push(clean_text) + chunker.flush()
             ttfa_ms, _, _ = await stream_clauses_audio(
                 req_id=req_id,
@@ -248,6 +306,7 @@ async def handle_explain_websocket(
                 voice=voice,
                 speed=speed,
                 start=start,
+                language=language,
             )
             latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
             await safe_send(
@@ -284,157 +343,131 @@ async def handle_explain_websocket(
         start = time.perf_counter()
         provider_name, voice, speed = _resolve_tts_config(tts_provider, settings_store)
 
+        cache_tier1_writeback = False
         try:
             if should_use_tier1_cache(payload):
-                entry = concept_cache.get(payload.target.id)
-                raw_text = (
-                    entry.text
-                    if entry is not None
-                    else build_context_aware_fallback(payload)
-                )
-                clean_text = sanitize_for_speech(raw_text)
-                await safe_send(
-                    {
-                        "type": "explain_start",
-                        "request_id": req_id,
-                        "source": "tier1_cache",
-                        "target_id": payload.target.id,
-                        "target_label": payload.target.label,
-                    }
-                )
-                await safe_send(
-                    {
-                        "type": "text_delta",
-                        "request_id": req_id,
-                        "delta": clean_text,
-                    }
-                )
-                chunker = ClauseChunker()
-                clauses = chunker.push(clean_text) + chunker.flush()
-                for idx, clause in enumerate(clauses):
-                    await safe_send(
-                        {
-                            "type": "clause_ready",
-                            "request_id": req_id,
-                            "clause_index": idx,
-                            "text": clause,
-                        }
+                entry = concept_cache.get(payload.target.id, language=payload.language)
+                if entry is not None or payload.language == "en":
+                    raw_text = (
+                        entry.text
+                        if entry is not None
+                        else build_context_aware_fallback(payload)
                     )
-
-                ttfa_ms: float | None = None
-                if not payload.audio_enabled:
-                    await safe_send(
-                        {
-                            "type": "audio_status",
-                            "request_id": req_id,
-                            "provider": provider_name,
-                            "status": "muted",
-                            "message": "Voice muted",
-                        }
+                    text_lang: ExplainLanguage = payload.language if entry is not None else "en"
+                    clean_text, clauses = await emit_buffered_text(
+                        payload=payload,
+                        source="tier1_cache",
+                        raw_text=raw_text,
+                        text_lang=text_lang,
                     )
-                else:
-                    cached_audio = concept_cache.get_audio(
-                        payload.target.id,
-                        provider_name,
-                        voice,
-                        speed,
-                    )
-                    if cached_audio is not None and cached_audio.audio_pcm:
-                        await safe_send(
-                            {
-                                "type": "audio_status",
-                                "request_id": req_id,
-                                "provider": provider_name,
-                                "status": "cached",
-                                "message": "Serving cached Tier-1 concept audio",
-                            }
+                    ttfa_ms: float | None = None
+                    if not await emit_audio_guard_status(
+                        req_id, provider_name, payload.audio_enabled, payload.language
+                    ):
+                        cached_audio = concept_cache.get_audio(
+                            payload.target.id,
+                            provider_name,
+                            voice,
+                            speed,
+                            language=payload.language,
                         )
-                        for idx, pcm_slice in enumerate(
-                            slice_pcm16_bytes(
-                                cached_audio.audio_pcm,
-                                cached_audio.sample_rate,
-                                max_seconds=0.5,
-                            )
-                        ):
-                            if ttfa_ms is None:
-                                ttfa_ms = round((time.perf_counter() - start) * 1000.0, 3)
+                        if cached_audio is not None and cached_audio.audio_pcm:
                             await safe_send(
                                 {
-                                    "type": "audio_chunk",
+                                    "type": "audio_status",
                                     "request_id": req_id,
-                                    "clause_index": 0,
-                                    "chunk_index": idx,
-                                    "sample_rate": cached_audio.sample_rate,
-                                    "encoding": "pcm_s16le",
-                                    "data_b64": base64.b64encode(pcm_slice).decode("ascii"),
+                                    "provider": provider_name,
+                                    "status": "cached",
+                                    "message": "Serving cached Tier-1 concept audio",
                                 }
                             )
-                    elif clauses:
-                        ttfa_ms, collected_pcm, sample_rate_seen = await stream_clauses_audio(
-                            req_id=req_id,
-                            clauses=clauses,
-                            provider_name=provider_name,
-                            voice=voice,
-                            speed=speed,
-                            start=start,
-                        )
-                        if collected_pcm and sample_rate_seen is not None:
-                            concept_cache.put_audio(
-                                payload.target.id,
-                                provider_name,
-                                voice,
-                                speed,
-                                sample_rate_seen,
-                                collected_pcm,
+                            for idx, pcm_slice in enumerate(
+                                slice_pcm16_bytes(
+                                    cached_audio.audio_pcm,
+                                    cached_audio.sample_rate,
+                                    max_seconds=0.5,
+                                )
+                            ):
+                                if ttfa_ms is None:
+                                    ttfa_ms = round((time.perf_counter() - start) * 1000.0, 3)
+                                await safe_send(
+                                    {
+                                        "type": "audio_chunk",
+                                        "request_id": req_id,
+                                        "clause_index": 0,
+                                        "chunk_index": idx,
+                                        "sample_rate": cached_audio.sample_rate,
+                                        "encoding": "pcm_s16le",
+                                        "data_b64": base64.b64encode(pcm_slice).decode("ascii"),
+                                    }
+                                )
+                        elif clauses:
+                            ttfa_ms, collected_pcm, sample_rate_seen = await stream_clauses_audio(
+                                req_id=req_id,
+                                clauses=clauses,
+                                provider_name=provider_name,
+                                voice=voice,
+                                speed=speed,
+                                start=start,
+                                language=payload.language,
                             )
+                            if collected_pcm and sample_rate_seen is not None:
+                                concept_cache.put_audio(
+                                    payload.target.id,
+                                    provider_name,
+                                    voice,
+                                    speed,
+                                    sample_rate_seen,
+                                    collected_pcm,
+                                    language=payload.language,
+                                )
 
-                latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
-                await safe_send(
-                    {
-                        "type": "done",
-                        "request_id": req_id,
-                        "source": "tier1_cache",
-                        "full_text": clean_text,
-                        "latency_ms": latency_ms,
-                        "ttfa_ms": ttfa_ms,
-                    }
-                )
-                return
+                    latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
+                    await safe_send(
+                        {
+                            "type": "done",
+                            "request_id": req_id,
+                            "source": "tier1_cache",
+                            "full_text": clean_text,
+                            "latency_ms": latency_ms,
+                            "ttfa_ms": ttfa_ms,
+                        }
+                    )
+                    return
+                cache_tier1_writeback = True
 
             # Live LLM streaming path (concurrent producer-consumer with TTS when audio_enabled)
+            kokoro_id_blocked = _is_kokoro_id_blocked(payload.language, provider_name)
             system_prompt, user_prompt = build_explain_prompts(payload)
             raw_parts: list[str] = []
             ttfa_holder: dict[str, float | None] = {"ttfa_ms": None}
             clause_queue: asyncio.Queue[str | None] = asyncio.Queue()
 
+            async def send_stream_start_and_audio_guard() -> None:
+                await safe_send(
+                    {
+                        "type": "explain_start",
+                        "request_id": req_id,
+                        "source": "llm_stream",
+                        "target_id": payload.target.id,
+                        "target_label": payload.target.label,
+                    }
+                )
+                await emit_audio_guard_status(
+                    req_id, provider_name, payload.audio_enabled, payload.language
+                )
+
             async def producer() -> None:
                 stream = llm_client.stream_explanation(system_prompt, user_prompt)
-                chunker = ClauseChunker()
+                chunker = ClauseChunker(language=payload.language)
                 clause_index = 0
                 started = False
+                enqueue_audio = payload.audio_enabled and not kokoro_id_blocked
                 try:
                     async for delta in stream:
                         if not started:
                             started = True
-                            await safe_send(
-                                {
-                                    "type": "explain_start",
-                                    "request_id": req_id,
-                                    "source": "llm_stream",
-                                    "target_id": payload.target.id,
-                                    "target_label": payload.target.label,
-                                }
-                            )
-                            if not payload.audio_enabled:
-                                await safe_send(
-                                    {
-                                        "type": "audio_status",
-                                        "request_id": req_id,
-                                        "provider": provider_name,
-                                        "status": "muted",
-                                        "message": "Voice muted",
-                                    }
-                                )
+                            await send_stream_start_and_audio_guard()
                         raw_parts.append(delta)
                         await safe_send(
                             {
@@ -452,20 +485,12 @@ async def handle_explain_websocket(
                                     "text": clause,
                                 }
                             )
-                            if payload.audio_enabled:
+                            if enqueue_audio:
                                 await clause_queue.put(clause)
                             clause_index += 1
 
                     if not started:
-                        await safe_send(
-                            {
-                                "type": "explain_start",
-                                "request_id": req_id,
-                                "source": "llm_stream",
-                                "target_id": payload.target.id,
-                                "target_label": payload.target.label,
-                            }
-                        )
+                        await send_stream_start_and_audio_guard()
 
                     for clause in chunker.flush():
                         await safe_send(
@@ -476,7 +501,7 @@ async def handle_explain_websocket(
                                 "text": clause,
                             }
                         )
-                        if payload.audio_enabled:
+                        if enqueue_audio:
                             await clause_queue.put(clause)
                         clause_index += 1
                 finally:
@@ -484,11 +509,11 @@ async def handle_explain_websocket(
                     if callable(aclose):
                         with contextlib.suppress(Exception):
                             await aclose()
-                    if payload.audio_enabled:
+                    if enqueue_audio:
                         await clause_queue.put(None)
 
             async def consumer() -> None:
-                if not payload.audio_enabled:
+                if not payload.audio_enabled or kokoro_id_blocked:
                     return
 
                 first_clause = await clause_queue.get()
@@ -569,7 +594,9 @@ async def handle_explain_websocket(
                 await asyncio.gather(producer_task, consumer_task, return_exceptions=True)
                 raise
 
-            full_text = sanitize_for_speech("".join(raw_parts))
+            full_text = sanitize_for_speech("".join(raw_parts), language=payload.language)
+            if cache_tier1_writeback and full_text:
+                concept_cache.put(payload.target.id, full_text, language="id")
             latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
             await safe_send(
                 {
@@ -587,12 +614,18 @@ async def handle_explain_websocket(
         except WebSocketDisconnect:
             return
         except LLMNotConfiguredError:
+            fallback_override: str | None = None
+            if cache_tier1_writeback:
+                en_entry = concept_cache.get(payload.target.id, language="en")
+                if en_entry is not None:
+                    fallback_override = en_entry.text
             await emit_local_fallback(
                 payload=payload,
                 provider_name=provider_name,
                 voice=voice,
                 speed=speed,
                 start=start,
+                fallback_text_override=fallback_override,
             )
         except LLMStreamError as exc:
             await safe_send(
@@ -685,9 +718,22 @@ async def handle_explain_websocket(
                     )
                     continue
 
+                raw_lang = frame.get("language", "en")
+                if raw_lang not in ("en", "id"):
+                    await safe_send(
+                        {
+                            "type": "error",
+                            "request_id": req_id,
+                            "code": "invalid_payload",
+                            "message": "speak_text language must be 'en' or 'id'.",
+                        }
+                    )
+                    continue
+                lang: ExplainLanguage = raw_lang
+
                 await cancel_active(emit_cancelled=True)
                 active_request_id = req_id.strip()
-                active_task = asyncio.create_task(run_speak_task(active_request_id, text))
+                active_task = asyncio.create_task(run_speak_task(active_request_id, text, lang))
                 continue
 
             if msg_type == "explain_request":

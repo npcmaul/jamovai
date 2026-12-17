@@ -7,6 +7,7 @@ export type ExplainTargetKind =
 
 export type ExplainMode = "spoken_concise" | "static_concept";
 export type ExplainUserLevel = "beginner" | "intermediate";
+export type ExplainLanguage = "en" | "id";
 export type ComprehensionTier =
   "initial" | "understand" | "partial" | "confused";
 export type RefinementDirection = "none" | "simpler" | "technical";
@@ -134,6 +135,7 @@ export interface ExplainContextPayload {
   request_id: string;
   mode: ExplainMode;
   user_level: ExplainUserLevel;
+  language?: ExplainLanguage;
   audio_enabled?: boolean;
   comprehension_tier?: ComprehensionTier;
   refinement_direction?: RefinementDirection;

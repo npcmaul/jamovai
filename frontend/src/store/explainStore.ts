@@ -18,6 +18,7 @@ import type {
   ExplainTarget,
   RefinementDirection,
 } from "../types/explain";
+import { type UiLanguage, useUiPrefsStore } from "./uiPrefsStore";
 import { useWorkspaceStore } from "./workspaceStore";
 
 export type ExplainStatus = "idle" | "streaming" | "done" | "error" | "cancelled";
@@ -64,6 +65,7 @@ export interface ExplainState {
   toggleBubbleVoice: () => void;
   refineExplanation: (tier: Exclude<ComprehensionTier, "initial">) => void;
   explainAgain: (direction: Exclude<RefinementDirection, "none">) => void;
+  reexplainForLanguage: (language: UiLanguage) => void;
   closeBubble: () => void;
   cancelExplain: () => void;
   handleServerEvent: (event: ExplainServerEvent) => void;
@@ -150,6 +152,7 @@ function buildFollowUpPayload(
   tier: Exclude<ComprehensionTier, "initial"> | ComprehensionTier,
   direction: RefinementDirection,
   step: number,
+  overrides?: { language?: UiLanguage; previousExplanation?: string | null },
 ): ExplainContextPayload | null {
   if (!state.activeTarget) {
     return null;
@@ -210,11 +213,15 @@ function buildFollowUpPayload(
       requestId: nextReqId,
       mode: state.lastPayload?.mode ?? "spoken_concise",
       userLevel: state.lastPayload?.user_level ?? "beginner",
+      language: overrides?.language ?? useUiPrefsStore.getState().language,
       audioEnabled: state.bubbleVoiceEnabled,
       comprehensionTier: tier,
       refinementDirection: direction,
       revisionStep: step,
-      previousExplanation: state.streamText.trim() || null,
+      previousExplanation:
+        overrides && "previousExplanation" in overrides
+          ? overrides.previousExplanation
+          : state.streamText.trim() || null,
       focusVariable,
       focusPair,
     },
@@ -288,6 +295,7 @@ export const useExplainStore = create<ExplainState>((set, get) => ({
 
     const outboundPayload: ExplainContextPayload = {
       ...payload,
+      language: payload.language ?? useUiPrefsStore.getState().language,
       audio_enabled: false,
       comprehension_tier: effectiveTier,
       refinement_direction: effectiveDirection,
@@ -354,6 +362,7 @@ export const useExplainStore = create<ExplainState>((set, get) => ({
     }
 
     const textToSpeak = state.streamText.trim();
+    const language = useUiPrefsStore.getState().language;
     const client = getTransport((event) => get().handleServerEvent(event));
 
     if (textToSpeak.length > 0 && state.status !== "streaming") {
@@ -369,11 +378,12 @@ export const useExplainStore = create<ExplainState>((set, get) => ({
       });
 
       if (client.sendSpeakText) {
-        client.sendSpeakText(speakReqId, textToSpeak);
+        client.sendSpeakText(speakReqId, textToSpeak, language);
       } else if (state.lastPayload) {
         client.sendExplain({
           ...state.lastPayload,
           request_id: speakReqId,
+          language,
           audio_enabled: true,
         });
       }
@@ -387,6 +397,7 @@ export const useExplainStore = create<ExplainState>((set, get) => ({
       const outbound: ExplainContextPayload = {
         ...state.lastPayload,
         request_id: nextReqId,
+        language,
         audio_enabled: true,
       };
       set({
@@ -533,6 +544,52 @@ export const useExplainStore = create<ExplainState>((set, get) => ({
     client.sendExplain(followUpPayload);
   },
 
+  reexplainForLanguage: (language: UiLanguage) => {
+    const state = get();
+    if (!state.isOpen || !state.activeTarget || state.lastPayload?.language === language) {
+      return;
+    }
+    const prevReqId = state.activeRequestId;
+    if (audioPlayer) {
+      audioPlayer.stopAll();
+      audioPlayer.setMuted(true);
+    }
+    if (transport && prevReqId) {
+      transport.sendCancel(prevReqId);
+    }
+    const nextReqId = createExplainRequestId();
+    const nextPayload = buildFollowUpPayload(
+      { ...state, bubbleVoiceEnabled: false },
+      nextReqId,
+      state.comprehensionTier,
+      state.refinementDirection,
+      state.revisionStep,
+      { language, previousExplanation: null },
+    );
+    if (!nextPayload) {
+      return;
+    }
+    set({
+      status: "streaming",
+      activeRequestId: nextReqId,
+      lastPayload: nextPayload,
+      source: null,
+      streamText: "",
+      clauses: [],
+      latencyMs: null,
+      errorCode: null,
+      errorMessage: null,
+      bubbleVoiceEnabled: false,
+      isSpeaking: false,
+      audioStatus: "muted",
+      audioProvider: null,
+      ttfaMs: null,
+      audioNotice: null,
+    });
+    const client = getTransport((event) => get().handleServerEvent(event));
+    client.sendExplain(nextPayload);
+  },
+
   closeBubble: () => {
     const state = get();
     const reqId = state.activeRequestId;
@@ -676,3 +733,9 @@ export const useExplainStore = create<ExplainState>((set, get) => ({
     });
   },
 }));
+
+useUiPrefsStore.subscribe((next, prev) => {
+  if (next.language !== prev.language) {
+    useExplainStore.getState().reexplainForLanguage(next.language);
+  }
+});

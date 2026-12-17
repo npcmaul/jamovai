@@ -1,5 +1,7 @@
 import { ArrowRight, BookOpen, Cpu, Settings, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useT } from "../i18n";
+import { LanguageToggle } from "./LanguageToggle";
 
 interface LandingPageProps {
   onTry: () => void;
@@ -48,6 +50,7 @@ const DEMO_HOTSPOTS: DemoHotspot[] = [
 ];
 
 export function LandingPage({ onTry, onOpenSettings }: LandingPageProps) {
+  const { t } = useT();
   const [activeIndex, setActiveIndex] = useState(0);
   const [demoLevel, setDemoLevel] = useState<DemoLevel>("standard");
   const [isPaused, setIsPaused] = useState(false);
@@ -126,16 +129,18 @@ export function LandingPage({ onTry, onOpenSettings }: LandingPageProps) {
                 </span>
               </div>
               <p style={{ color: "var(--ink-muted)" }} className="text-[11px] leading-none">
-                Click-to-Explain Statistical Workspace
+                {t("landing.tagline")}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5">
+            <LanguageToggle />
+
             <button
               type="button"
               onClick={onOpenSettings}
-              aria-label="Settings"
+              aria-label={t("landing.display")}
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-hairline)",
@@ -144,7 +149,7 @@ export function LandingPage({ onTry, onOpenSettings }: LandingPageProps) {
               className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition hover:opacity-80"
             >
               <Settings style={{ color: "var(--accent-indigo)" }} className="h-3.5 w-3.5" />
-              <span>Display</span>
+              <span>{t("landing.display")}</span>
             </button>
 
             <button
@@ -156,7 +161,7 @@ export function LandingPage({ onTry, onOpenSettings }: LandingPageProps) {
               }}
               className="inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold transition hover:opacity-90"
             >
-              <span>Try</span>
+              <span>{t("landing.try")}</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -183,21 +188,20 @@ export function LandingPage({ onTry, onOpenSettings }: LandingPageProps) {
               className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Private Local AI Statistics Tutor</span>
+              <span>{t("landing.heroBadge")}</span>
             </div>
 
             <h1 className="text-3xl font-bold tracking-tight sm:text-4xl lg:text-[2.6rem] lg:leading-[1.12]">
-              Click any statistic.{" "}
-              <span style={{ color: "var(--accent)" }}>Understand it</span> from ELI5 to APA rigor.
+              {t("landing.heroTitleBefore")}{" "}
+              <span style={{ color: "var(--accent)" }}>{t("landing.heroTitleAccent")}</span>{" "}
+              {t("landing.heroTitleAfter")}
             </h1>
 
             <p
               style={{ color: "var(--ink-secondary)" }}
               className="max-w-xl text-sm leading-relaxed sm:text-base"
             >
-              JamovAI pairs a Jamovi-style split workspace—shaded analysis controls on the left,
-              clinical white APA results on the right—with an on-device tutor that explains every
-              number, assumption check, and chart in plain words or spoken audio.
+              {t("landing.heroDesc")}
             </p>
 
             <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -212,12 +216,12 @@ export function LandingPage({ onTry, onOpenSettings }: LandingPageProps) {
                 }}
                 className="inline-flex items-center gap-2 rounded-xl px-7 py-3 text-sm font-semibold transition hover:opacity-95"
               >
-                <span>Try</span>
+                <span>{t("landing.try")}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
 
               <p style={{ color: "var(--ink-muted)" }} className="text-xs">
-                Ctrl / ⌘ + Click any text · Raw data rows stay 100% local
+                {t("landing.heroHint")}
               </p>
             </div>
           </div>

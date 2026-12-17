@@ -14,6 +14,7 @@ ExplainTargetKind = Literal[
 ]
 ExplainMode = Literal["spoken_concise", "static_concept"]
 ExplainUserLevel = Literal["beginner", "intermediate"]
+ExplainLanguage = Literal["en", "id"]
 ComprehensionTier = Literal["initial", "understand", "partial", "confused"]
 RefinementDirection = Literal["none", "simpler", "technical"]
 
@@ -166,6 +167,7 @@ class ExplainContextPayload(BaseModel):
     request_id: str = Field(min_length=1)
     mode: ExplainMode = "spoken_concise"
     user_level: ExplainUserLevel = "beginner"
+    language: ExplainLanguage = "en"
     audio_enabled: bool = True
     comprehension_tier: ComprehensionTier = "initial"
     refinement_direction: RefinementDirection = "none"
