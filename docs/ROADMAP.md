@@ -11,7 +11,7 @@ Milestone 1 (`S1.1`-`S1.8`), Milestone 2 (`S2.1`-`S2.3`), and Milestone 3 (`S3.1
 
 | ID | Slice | Depends On | Est. Scope | Status |
 |---|---|---|---|---|
-| `S4.0` | Hardening & Gardening Wave (`LINT_BLOCKED` guardrails, zero-variance sweep, explain parity, `npm audit`) | `S3.6.c` | `<= 400` LoC | `BUILDING` |
+| `S4.0` | Hardening & Gardening Wave (`LINT_BLOCKED` guardrails, zero-variance sweep, explain parity, `npm audit`) | `S3.6.c` | `<= 400` LoC | `PASS` |
 | `S4.1` | T-Tests -> Independent Samples Non-Parametric Parity (Mann-Whitney U + Rank-Biserial r + Explain) | `S4.0` | `<= 400` LoC | `TODO` |
 | `S4.2` | T-Tests -> Paired & One-Sample Non-Parametric Parity (Wilcoxon Signed-Rank + Explain) | `S4.1` | `<= 400` LoC | `TODO` |
 | `S4.3` | ANOVA -> One-Way Non-Parametric Parity (Kruskal-Wallis + DSCF Post-Hoc + Explain) | `S4.2` | `<= 400` LoC | `TODO` |
