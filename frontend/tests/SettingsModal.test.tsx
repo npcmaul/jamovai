@@ -78,12 +78,13 @@ describe("Clean User Display Settings & Hidden Developer Settings", () => {
     expect(document.documentElement.getAttribute("data-contrast")).toBe("high");
 
     const stored = JSON.parse(window.localStorage.getItem(UI_PREFS_STORAGE_KEY) ?? "{}");
-    expect(stored).toEqual({ theme: "dark", fontSize: "lg", contrast: "high" });
+    expect(stored).toEqual({ theme: "dark", fontSize: "lg", contrast: "high", language: "en" });
 
     await user.click(screen.getByRole("button", { name: /Reset defaults/i }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     expect(document.documentElement.getAttribute("data-font-size")).toBe("md");
     expect(document.documentElement.getAttribute("data-contrast")).toBe("standard");
+    expect(document.documentElement.lang).toBe("en");
   });
 
   it("keeps DeveloperSettingsModal hidden until Ctrl+Shift+D and shows locked notice when dev_settings_enabled is false", async () => {

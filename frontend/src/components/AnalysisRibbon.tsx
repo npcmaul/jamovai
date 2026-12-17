@@ -1,10 +1,11 @@
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { type TranslationKey, useT } from "../i18n";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import type { AnalysisId } from "../types/api";
 
 interface RibbonGroup {
-  title: string;
-  items: { id: AnalysisId; label: string }[];
+  titleKey: TranslationKey;
+  items: { id: AnalysisId; labelKey: TranslationKey }[];
 }
 
 interface AnalysisRibbonProps {
@@ -14,25 +15,25 @@ interface AnalysisRibbonProps {
 
 const RIBBON_GROUPS: RibbonGroup[] = [
   {
-    title: "Exploration",
-    items: [{ id: "descriptives", label: "Descriptives" }],
+    titleKey: "ribbon.group.exploration",
+    items: [{ id: "descriptives", labelKey: "ribbon.item.descriptives" }],
   },
   {
-    title: "T-Tests",
+    titleKey: "ribbon.group.ttests",
     items: [
-      { id: "independent_ttest", label: "Independent Samples" },
-      { id: "paired_ttest", label: "Paired Samples" },
-      { id: "one_sample_ttest", label: "One Sample" },
+      { id: "independent_ttest", labelKey: "ribbon.item.independent_ttest" },
+      { id: "paired_ttest", labelKey: "ribbon.item.paired_ttest" },
+      { id: "one_sample_ttest", labelKey: "ribbon.item.one_sample_ttest" },
     ],
   },
-  { title: "ANOVA", items: [{ id: "one_way_anova", label: "One-Way" }] },
+  { titleKey: "ribbon.group.anova", items: [{ id: "one_way_anova", labelKey: "ribbon.item.one_way_anova" }] },
   {
-    title: "Regression",
-    items: [{ id: "correlation_matrix", label: "Correlation Matrix" }],
+    titleKey: "ribbon.group.regression",
+    items: [{ id: "correlation_matrix", labelKey: "ribbon.item.correlation_matrix" }],
   },
   {
-    title: "Frequencies",
-    items: [{ id: "chi_square", label: "Contingency Tables" }],
+    titleKey: "ribbon.group.frequencies",
+    items: [{ id: "chi_square", labelKey: "ribbon.item.chi_square" }],
   },
 ];
 
@@ -40,6 +41,7 @@ export function AnalysisRibbon({
   sidebarCollapsed = false,
   onToggleSidebar,
 }: AnalysisRibbonProps) {
+  const { t } = useT();
   const activeAnalysis = useWorkspaceStore((s) => s.activeAnalysis);
   const setActiveAnalysis = useWorkspaceStore((s) => s.setActiveAnalysis);
 
@@ -47,7 +49,7 @@ export function AnalysisRibbon({
     <nav
       data-testid="analysis-ribbon"
       data-explain-section="Analysis Ribbon"
-      aria-label="Analyses"
+      aria-label={t("ribbon.analyses")}
       style={{
         backgroundColor: "var(--bg-surface)",
         borderColor: "var(--divider-workspace)",
@@ -56,16 +58,16 @@ export function AnalysisRibbon({
     >
       {RIBBON_GROUPS.map((group) => (
         <div
-          key={group.title}
+          key={group.titleKey}
           role="group"
-          aria-label={group.title}
+          aria-label={t(group.titleKey)}
           className="flex flex-col"
         >
           <span
             style={{ color: "var(--ink-muted)" }}
             className="text-[10px] font-semibold tracking-wider uppercase"
           >
-            {group.title}
+            {t(group.titleKey)}
           </span>
           <div className="mt-0.5 flex gap-1">
             {group.items.map((item) => {
@@ -92,7 +94,7 @@ export function AnalysisRibbon({
                   }
                   className="rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-85"
                 >
-                  {item.label}
+                  {t(item.labelKey)}
                 </button>
               );
             })}
@@ -129,12 +131,12 @@ export function AnalysisRibbon({
           {sidebarCollapsed ? (
             <>
               <PanelLeftOpen className="h-3.5 w-3.5" />
-              <span>Show Controls</span>
+              <span>{t("ribbon.showControls")}</span>
             </>
           ) : (
             <>
               <PanelLeftClose className="h-3.5 w-3.5" />
-              <span>Hide Controls</span>
+              <span>{t("ribbon.hideControls")}</span>
             </>
           )}
         </button>

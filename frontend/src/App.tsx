@@ -149,6 +149,7 @@ export function App({ initialEntered = false }: AppProps) {
         chiSquareResult: wsState.chiSquareResult,
       },
       {
+        language: useUiPrefsStore.getState().language,
         audioEnabled: false,
         comprehensionTier: "initial",
         refinementDirection: "none",

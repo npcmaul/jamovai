@@ -16,6 +16,7 @@ import type {
   ExplainAnalysisSummary,
   ExplainContextPayload,
   ExplainDiagnosticsSummary,
+  ExplainLanguage,
   ExplainMode,
   ExplainResultsSummary,
   ExplainTarget,
@@ -237,6 +238,7 @@ export interface WorkspaceExplainSnapshot {
 export interface AssembleExplainOptions {
   mode?: ExplainMode;
   userLevel?: ExplainUserLevel;
+  language?: ExplainLanguage;
   requestId?: string;
   audioEnabled?: boolean;
   comprehensionTier?: ComprehensionTier;
@@ -491,6 +493,7 @@ export function assembleExplainPayload(
     request_id: requestId,
     mode,
     user_level: userLevel,
+    language: opts.language ?? "en",
     audio_enabled: audioEnabled,
     comprehension_tier: comprehensionTier,
     refinement_direction: refinementDirection,

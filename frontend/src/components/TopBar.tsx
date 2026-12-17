@@ -1,5 +1,18 @@
 import { Activity, Database, Home, Settings } from "lucide-react";
+import { type TranslationKey, useT } from "../i18n";
 import { useWorkspaceStore } from "../store/workspaceStore";
+import type { AnalysisId } from "../types/api";
+import { LanguageToggle } from "./LanguageToggle";
+
+const SUBTITLE_KEYS: Record<AnalysisId, TranslationKey> = {
+  descriptives: "topbar.subtitle.descriptives",
+  independent_ttest: "topbar.subtitle.independent_ttest",
+  paired_ttest: "topbar.subtitle.paired_ttest",
+  one_sample_ttest: "topbar.subtitle.one_sample_ttest",
+  one_way_anova: "topbar.subtitle.one_way_anova",
+  correlation_matrix: "topbar.subtitle.correlation_matrix",
+  chi_square: "topbar.subtitle.chi_square",
+};
 
 interface TopBarProps {
   onGoHome?: () => void;
@@ -14,6 +27,7 @@ export function TopBar({ onGoHome }: TopBarProps) {
   const descriptivesResult = useWorkspaceStore((s) => s.descriptivesResult);
   const isDescribing = useWorkspaceStore((s) => s.isDescribing);
   const openSettings = useWorkspaceStore((s) => s.openSettings);
+  const { t } = useT();
 
   const activeDataset = datasets.find((d) => d.id === activeDatasetId) ?? null;
   const activeBusy = activeAnalysis === "descriptives" ? isDescribing : isAnalyzing;
@@ -68,9 +82,7 @@ export function TopBar({ onGoHome }: TopBarProps) {
                 </span>
               </div>
               <p style={{ color: "var(--ink-muted)" }} className="text-[11px] leading-none">
-                {activeAnalysis === "descriptives"
-                  ? "Exploration · Descriptives"
-                  : "Independent Samples t-Test Workspace"}
+                {t(SUBTITLE_KEYS[activeAnalysis])}
               </p>
             </div>
           </div>
@@ -95,7 +107,7 @@ export function TopBar({ onGoHome }: TopBarProps) {
                 {activeDataset.name}
               </span>
               <span style={{ color: "var(--ink-muted)" }}>·</span>
-              <span className="tabular-nums">{activeDataset.row_count} rows</span>
+              <span className="tabular-nums">{activeDataset.row_count} {t("topbar.rows")}</span>
             </div>
           ) : (
             <div
@@ -106,7 +118,7 @@ export function TopBar({ onGoHome }: TopBarProps) {
               }}
               className="rounded-full border px-2.5 py-1 text-xs"
             >
-              No dataset loaded
+              {t("topbar.noDataset")}
             </div>
           )}
         </div>
@@ -116,7 +128,7 @@ export function TopBar({ onGoHome }: TopBarProps) {
             style={{ color: "var(--ink-muted)" }}
             className="hidden text-xs md:inline-block"
           >
-            Ctrl / ⌘ + Click any text to explain
+            {t("topbar.explainHint")}
           </span>
 
           <div
@@ -126,7 +138,7 @@ export function TopBar({ onGoHome }: TopBarProps) {
               color: "var(--ink-secondary)",
             }}
             className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs"
-            title="Backend statistical compute time"
+            title={t("topbar.computeTitle")}
           >
             <Activity
               style={{ color: activeBusy ? "var(--accent)" : "var(--ink-muted)" }}
@@ -134,10 +146,10 @@ export function TopBar({ onGoHome }: TopBarProps) {
             />
             <span style={{ color: "var(--ink-primary)" }} className="tabular-nums font-medium">
               {activeBusy
-                ? "Computing..."
+                ? t("topbar.computing")
                 : activeComputeMs !== null
                   ? `${activeComputeMs.toFixed(1)} ms`
-                  : "Idle"}
+                  : t("topbar.idle")}
             </span>
           </div>
 
@@ -145,7 +157,7 @@ export function TopBar({ onGoHome }: TopBarProps) {
             <button
               type="button"
               onClick={onGoHome}
-              aria-label="Home"
+              aria-label={t("topbar.home")}
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-hairline)",
@@ -154,14 +166,16 @@ export function TopBar({ onGoHome }: TopBarProps) {
               className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition hover:opacity-80"
             >
               <Home style={{ color: "var(--accent-indigo)" }} className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Home</span>
+              <span className="hidden sm:inline">{t("topbar.home")}</span>
             </button>
           )}
+
+          <LanguageToggle />
 
           <button
             type="button"
             onClick={openSettings}
-            aria-label="Settings"
+            aria-label={t("topbar.settings")}
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-hairline)",
@@ -170,7 +184,7 @@ export function TopBar({ onGoHome }: TopBarProps) {
             className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition hover:opacity-80"
           >
             <Settings style={{ color: "var(--accent-indigo)" }} className="h-3.5 w-3.5" />
-            <span>Settings</span>
+            <span>{t("topbar.settings")}</span>
           </button>
         </div>
       </div>

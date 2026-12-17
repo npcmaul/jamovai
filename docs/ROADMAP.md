@@ -13,7 +13,7 @@ Milestone 1 (`S1.1`-`S1.8`), Milestone 2 (`S2.1`-`S2.3`), and Milestone 3 (`S3.1
 |---|---|---|---|---|
 | `S4.0` | Hardening & Gardening Wave (`LINT_BLOCKED` guardrails, zero-variance sweep, explain parity, `npm audit`) | `S3.6.c` | `<= 400` LoC | `PASS` |
 | `S4.1` | T-Tests -> Independent Samples Non-Parametric Parity (Mann-Whitney U + Hodges-Lehmann + Rank-Biserial r + Explain) | `S4.0` | `<= 400` LoC | `PASS` |
-| `S4.2.a` | Bilingual EN/ID Foundation (EN/ID symbol toggle left of Settings/Display, uiPrefsStore, chrome + ExplainBubble LLM translation & language-partitioned cache) | `S4.1` | `<= 400` LoC | `TODO` |
+| `S4.2.a` | Bilingual EN/ID Foundation (EN/ID symbol toggle left of Settings/Display, uiPrefsStore, chrome + ExplainBubble LLM translation & language-partitioned cache) | `S4.1` | `<= 400` LoC | `BUILDING` |
 | `S4.2.b` | Bilingual EN/ID Static Dictionary across analysis panels & APA tables (universal APA symbols preserved; English offline fallback note) | `S4.2.a` | `<= 400` LoC | `TODO` |
 | `S4.3` | T-Tests -> Paired & One-Sample Non-Parametric Parity (Wilcoxon Signed-Rank + Explain) | `S4.2.b` | `<= 400` LoC | `TODO` |
 | `S4.4` | ANOVA -> One-Way Non-Parametric Parity (Kruskal-Wallis + DSCF Post-Hoc + Explain) | `S4.3` | `<= 400` LoC | `TODO` |

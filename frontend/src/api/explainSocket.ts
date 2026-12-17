@@ -1,10 +1,10 @@
-import type { ExplainContextPayload, ExplainServerEvent } from "../types/explain";
+import type { ExplainContextPayload, ExplainLanguage, ExplainServerEvent } from "../types/explain";
 
 export type ExplainEventListener = (event: ExplainServerEvent) => void;
 
 export interface ExplainTransport {
   sendExplain: (payload: ExplainContextPayload) => void;
-  sendSpeakText?: (requestId: string, text: string) => void;
+  sendSpeakText?: (requestId: string, text: string, language?: ExplainLanguage) => void;
   sendCancel: (requestId?: string) => void;
   disconnect: () => void;
 }
@@ -142,13 +142,15 @@ export class ExplainSocketClient implements ExplainTransport {
     }
   }
 
-  sendSpeakText(requestId: string, text: string): void {
+  sendSpeakText(requestId: string, text: string, language?: ExplainLanguage): void {
     if (this.activeRequestId && this.activeRequestId !== requestId) {
       this.transmit({ type: "cancel", request_id: this.activeRequestId });
     }
     this.activeRequestId = requestId;
     this.ensureConnected();
-    const frame = { type: "speak_text", request_id: requestId, text };
+    const frame = language
+      ? { type: "speak_text", request_id: requestId, text, language }
+      : { type: "speak_text", request_id: requestId, text };
     if (!this.transmit(frame)) {
       this.pendingFrame = frame;
     }
