@@ -18,6 +18,7 @@ from app.stats.primitives import (
     compute_boxplot_group,
     compute_group_descriptives,
     compute_sample_moments,
+    compute_wilcoxon_signed_rank,
     to_finite_float,
 )
 from app.stats.syntax import build_syntax_metadata, generate_paired_ttest_syntax
@@ -92,21 +93,67 @@ def compute_paired_ttest(
     mean_diff, sd_diff, se_diff = compute_sample_moments(differences)
     notes: list[str] = []
 
-    if se_diff == 0.0:
-        if mean_diff != 0.0:
-            raise ValueError(
-                "Every paired difference is identical and non-zero; the paired t statistic "
-                "is undefined."
+    cohens_d_out = (mean_diff / sd_diff if sd_diff > 0.0 else None) if options.cohens_d else None
+    rows: list[PairedTTestRow] = []
+    if options.student_t:
+        if se_diff == 0.0:
+            if mean_diff != 0.0:
+                raise ValueError(
+                    "Every paired difference is identical and non-zero; the paired t statistic "
+                    "is undefined."
+                )
+            statistic, p_value = 0.0, 1.0
+            ci_low = ci_high = mean_diff
+        else:
+            statistic = mean_diff / se_diff
+            p_value = float(2.0 * scipy_stats.t.sf(abs(statistic), df))
+            margin = float(scipy_stats.t.ppf(0.975, df)) * se_diff
+            ci_low, ci_high = mean_diff - margin, mean_diff + margin
+        rows.append(
+            PairedTTestRow(
+                test_key="student",
+                test_name="Student's",
+                statistic=float(statistic),
+                df=df,
+                p_value=p_value,
+                mean_diff=mean_diff,
+                sd_diff=sd_diff,
+                se_diff=se_diff,
+                ci_low=float(ci_low),
+                ci_high=float(ci_high),
+                cohens_d=cohens_d_out,
             )
-        statistic, p_value = 0.0, 1.0
-        ci_low = ci_high = mean_diff
-    else:
-        statistic = mean_diff / se_diff
-        p_value = float(2.0 * scipy_stats.t.sf(abs(statistic), df))
-        margin = float(scipy_stats.t.ppf(0.975, df)) * se_diff
-        ci_low, ci_high = mean_diff - margin, mean_diff + margin
+        )
 
-    cohens_d = mean_diff / sd_diff if sd_diff > 0.0 else None
+    if options.wilcoxon:
+        wx = compute_wilcoxon_signed_rank(differences)
+        rows.append(
+            PairedTTestRow(
+                test_key="wilcoxon",
+                test_name="Wilcoxon W",
+                statistic=wx.w_plus,
+                df=None,
+                p_value=wx.p_value,
+                mean_diff=wx.hodges_lehmann,
+                sd_diff=None,
+                se_diff=None,
+                ci_low=wx.ci_low,
+                ci_high=wx.ci_high,
+                cohens_d=None,
+                rank_biserial_r=wx.rank_biserial_r if options.cohens_d else None,
+            )
+        )
+        if wx.n_zeros > 0:
+            if wx.n_nonzero == 0:
+                notes.append(
+                    f"All {wx.n_zeros} paired differences are zero; Wilcoxon signed-rank "
+                    "returns W = 0, p = 1.000, r = 0.000."
+                )
+            else:
+                notes.append(
+                    f"{wx.n_zeros} zero difference{'s' if wx.n_zeros != 1 else ''} excluded "
+                    f"from Wilcoxon signed-rank calculation (n_nonzero = {wx.n_nonzero})."
+                )
 
     shapiro_result: ShapiroResult | None = None
     if options.shapiro_wilk and SHAPIRO_MIN_N <= n <= SHAPIRO_MAX_N:
@@ -157,27 +204,13 @@ def compute_paired_ttest(
         measure_types=syntax_meta.measure_types,
     )
 
-    rows: list[PairedTTestRow] = []
-    if options.student_t:
-        rows.append(
-            PairedTTestRow(
-                test_name="Student's",
-                statistic=float(statistic),
-                df=df,
-                p_value=p_value,
-                mean_diff=mean_diff,
-                sd_diff=sd_diff,
-                se_diff=se_diff,
-                ci_low=float(ci_low),
-                ci_high=float(ci_high),
-                cohens_d=cohens_d if options.cohens_d else None,
-            )
-        )
-
     n_total = len(dataset.rows)
     diagnostics = PairedTTestDiagnostics(
         shapiro_p=shapiro_result.p_min if shapiro_result is not None else None,
         normality_violated=shapiro_result.violated if shapiro_result is not None else None,
+        recommended_test=(
+            "wilcoxon" if (shapiro_result is not None and shapiro_result.violated) else "student"
+        ),
     )
 
     return PairedTTestResponse(
@@ -192,6 +225,7 @@ def compute_paired_ttest(
             options=options,
         ),
         ttest_rows=rows,
+        cohens_d=cohens_d_out,
         assumptions=AssumptionsResult(levene=None, shapiro_wilk=shapiro_result),
         descriptives=descriptives,
         difference_sd=sd_diff,

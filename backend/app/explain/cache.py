@@ -196,6 +196,30 @@ SEED_STATIC_CONCEPTS: dict[str, str] = {
         "The line inside the box marks the group median, where half the observations fall "
         "above and half below. Compare it with the mean marker to spot skew."
     ),
+    "paired.option.wilcoxon": (
+        "Wilcoxon signed-rank ranks non-zero paired differences by size and is preferred over "
+        "Student's t when differences are skewed or non-normal."
+    ),
+    "paired.assumptions.shapiro.badge": (
+        "Summarizes the Shapiro-Wilk difference check at 0.05; when normality fails, enable "
+        "Wilcoxon rank for a shape-free comparison."
+    ),
+    "paired.results.wilcoxon.w": (
+        "Wilcoxon W+ is the sum of absolute-difference ranks for positive paired shifts."
+    ),
+    "paired.results.wilcoxon.p": (
+        "Wilcoxon p-value gives the two-sided probability of this signed rank sum under zero shift."
+    ),
+    "paired.results.wilcoxon.hl_diff": (
+        "Hodges-Lehmann shift estimates the median of all Walsh pairwise difference averages."
+    ),
+    "paired.results.wilcoxon.ci": (
+        "Wilcoxon 95% CI gives a distribution-free range for the Hodges-Lehmann shift (m >= 6)."
+    ),
+    "paired.results.wilcoxon.rank_biserial_r": (
+        "Rank-Biserial r measures Wilcoxon effect size (-1 to +1): "
+        "0.1 small, 0.3 medium, 0.5+ large."
+    ),
 }
 
 

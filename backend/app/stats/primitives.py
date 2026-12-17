@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 from scipy import stats as scipy_stats
@@ -154,3 +155,63 @@ def compute_hodges_lehmann_ci(
     sigma = math.sqrt(n_pairs * (n1 + n2 + 1) / 12.0)
     k_ci = math.floor(n_pairs / 2.0 - float(scipy_stats.norm.ppf(0.975)) * sigma + 0.5)
     return (hl, None, None) if k_ci < 1 else (hl, kth(k_ci), kth(n_pairs - k_ci + 1))
+
+
+@dataclass(frozen=True, slots=True)
+class WilcoxonSignedRankResult:
+    w_plus: float
+    p_value: float
+    hodges_lehmann: float
+    ci_low: float | None
+    ci_high: float | None
+    rank_biserial_r: float
+    n_nonzero: int
+    n_zeros: int
+
+
+def _kth_walsh_average(x_s: np.ndarray, k: int) -> float:
+    n_walsh = int(x_s.size) * (int(x_s.size) + 1) // 2
+    lo, hi = float(x_s[0]), float(x_s[-1])
+    if lo == hi or k <= 1:
+        return _clean_zero(lo)
+    if k >= n_walsh:
+        return _clean_zero(hi)
+    for _ in range(64):
+        mid = lo * 0.5 + hi * 0.5
+        if mid == lo or mid == hi:
+            break
+        all_p = int(np.sum(np.searchsorted(x_s, 2.0 * mid - x_s, side="right")))
+        if (all_p + int(np.searchsorted(x_s, mid, side="right"))) // 2 >= k:
+            hi = mid
+        else:
+            lo = mid
+    return _clean_zero(hi)
+
+
+def compute_wilcoxon_signed_rank(differences: np.ndarray) -> WilcoxonSignedRankResult:
+    """Compute Wilcoxon W+, p, Walsh Hodges-Lehmann shift & 95% CI, and Rank-Biserial r."""
+    nz = differences[differences != 0.0]
+    m, n_zeros = int(nz.size), int(differences.size) - int(nz.size)
+    if m == 0:
+        return WilcoxonSignedRankResult(0.0, 1.0, 0.0, None, None, 0.0, 0, n_zeros)
+    w_plus = _clean_zero(float(np.sum(scipy_stats.rankdata(np.abs(nz))[nz > 0.0])))
+    r_rb = _clean_zero((2.0 * w_plus) / (m * (m + 1) / 2.0) - 1.0)
+    wx = scipy_stats.wilcoxon(nz, zero_method="wilcox", alternative="two-sided", method="auto")
+    p_value = float(wx.pvalue) if math.isfinite(float(wx.pvalue)) else 1.0
+    x_s, n_walsh = np.sort(nz), m * (m + 1) // 2
+    i_idx, j_idx = np.triu_indices(m) if n_walsh <= 200_000 else (None, None)
+    walsh = np.sort(0.5 * (x_s[i_idx] + x_s[j_idx])) if i_idx is not None else None
+    def kth(k: int) -> float:
+        return (
+            _clean_zero(float(walsh[k - 1])) if walsh is not None else _kth_walsh_average(x_s, k)
+        )
+
+    hl = (
+        kth((n_walsh + 1) // 2)
+        if n_walsh % 2 == 1
+        else _clean_zero(0.5 * (kth(n_walsh // 2) + kth(n_walsh // 2 + 1)))
+    )
+    sigma = math.sqrt(m * (m + 1) * (2 * m + 1) / 24.0)
+    k_ci = math.floor(n_walsh / 2.0 - float(scipy_stats.norm.ppf(0.975)) * sigma + 0.5)
+    ci_low, ci_high = (None, None) if k_ci < 1 else (kth(k_ci), kth(n_walsh - k_ci + 1))
+    return WilcoxonSignedRankResult(w_plus, p_value, hl, ci_low, ci_high, r_rb, m, n_zeros)

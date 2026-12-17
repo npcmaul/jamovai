@@ -8,6 +8,7 @@ type PairedSpec = OptionSpec<keyof PairedTTestOptions>;
 
 const TEST_CHECKBOXES: PairedSpec[] = [
   { key: "student_t", labelKey: "ws.studentT", hintKey: "pair.tHint", explainId: "paired.option.student_t", explainLabelKey: "pair.tOpt" },
+  { key: "wilcoxon", labelKey: "pair.wx", hintKey: "pair.wxHint", explainId: "paired.option.wilcoxon", explainLabelKey: "pair.wxOpt" },
 ];
 const EFFECT_CHECKBOXES: PairedSpec[] = [
   { key: "cohens_d", labelKey: "pair.d", hintKey: "pair.dHint", explainId: "paired.option.cohens_d", explainLabelKey: "pair.dOpt" },

@@ -44,14 +44,13 @@ ANOVA_RULE = (
 )
 
 PAIRED_RULE = (
-    "PAIRED SAMPLES T-TEST CONTEXT: The clicked element belongs to a paired-samples t-test "
-    "comparing two numeric measurements taken on the same rows. The test runs on the row-by-row "
-    "differences, so explain the average difference, its spread, and the confidence interval. "
-    "Never mention Levene's test, independent groups, Welch's F, or eta/omega squared. Read the "
-    "live numbers from results_summary (paired_t, paired_df, paired_p, paired_mean_diff, "
-    "paired_sd_diff, paired_ci_low, paired_ci_high, cohens_d), diagnostics, and target.value "
-    "when present. When "
-    "normality_violated is true, note that the differences depart from a bell shape."
+    "PAIRED SAMPLES T-TEST CONTEXT: The clicked element belongs to a paired-samples comparison "
+    "of two numeric measurements taken on the same rows. Read live numbers from results_summary "
+    "(paired_t, paired_df, paired_p, paired_mean_diff, paired_sd_diff, paired_ci_low, "
+    "paired_ci_high, cohens_d, wilcoxon_w, wilcoxon_p, wilcoxon_hl, wilcoxon_ci_low, "
+    "wilcoxon_ci_high, rank_biserial_r), diagnostics, and target.value when present. "
+    "Never mention Levene's test, independent groups, Welch's F, or eta/omega squared. "
+    "When normality_violated is true, note the bell-shape departure and suggest Wilcoxon W."
 )
 
 ONE_SAMPLE_RULE = (
@@ -100,10 +99,9 @@ _TECH_RULES = {
         "skew, and how sample size affects it, using the JSON."
     ),
     "paired_ttest": (
-        "Step up in technical precision beyond previous_explanation. Include the mean and "
-        "standard deviation of the within-row differences, the paired degrees of freedom "
-        "(n minus 1), the standard error of the mean difference, the t ratio, the 95 percent "
-        "confidence interval, and Cohen's d_z."
+        "Step up in technical precision beyond previous_explanation. Cover within-row differences, "
+        "paired t (df = n - 1), 95% CI, Cohen's d_z, and when Wilcoxon is present include W+, "
+        "Walsh Hodges-Lehmann pseudomedian, distribution-free 95% CI, and Rank-Biserial r."
     ),
     "one_sample_ttest": (
         "Step up in technical precision beyond previous_explanation. Include the sample "
@@ -164,11 +162,11 @@ _NORMALITY_NOTES: dict[str, tuple[str, str | None, str]] = {
     ),
     "paired_ttest": (
         "ACTIVE SHAPE NOTE (ELI5): The row-by-row changes pile up lopsidedly instead of "
-        "making a smooth hill, so mention trusting the typical change.",
+        "making a smooth hill, so suggest trusting the typical change or a simple order check.",
         None,
         "ACTIVE NORMALITY NOTE: the Shapiro-Wilk result for the paired differences is "
         "below .05 (shapiro_p={p}). Mention in plain words that the differences depart from a "
-        "bell shape.",
+        "bell shape and suggest checking Wilcoxon W.",
     ),
     "one_sample_ttest": (
         "ACTIVE SHAPE NOTE (ELI5): The scores pile up lopsidedly instead of making a "
@@ -214,7 +212,7 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         "LANGUAGE RULE (BAHASA INDONESIA): Respond entirely in natural, plain spoken Bahasa "
         "Indonesia suitable for audio TTS: no Markdown formatting, no asterisks, no bullet "
         "lists, no tables, no LaTeX, and never output <think> reasoning tags. Keep universal "
-        "APA statistical symbols intact (t, df, p, U, F, r, SD, SE, 95% CI)."
+        "APA statistical symbols intact (t, df, p, U, W, F, r, SD, SE, 95% CI)."
         if is_id
         else "Use plain spoken English only: no Markdown formatting, no asterisks, no bullet "
         "lists, no tables, no LaTeX, and never output <think> reasoning tags."
@@ -244,6 +242,11 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             directives.append(
                 "Kid-friendly ANOVA rule: if the teams spread out unevenly, simply say to trust "
                 "the fairer overall check instead of the classic one."
+            )
+        elif test_id == "paired_ttest" and is_eli5:
+            directives.append(
+                "Kid-friendly safety rule: never say Wilcoxon, Hodges-Lehmann, rank-biserial, "
+                "pseudomedian, or non-parametric."
             )
     elif is_eli5:
         directives.append(

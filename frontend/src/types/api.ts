@@ -454,6 +454,7 @@ export interface OneWayAnovaResponse {
 
 export interface PairedTTestOptions {
   student_t: boolean;
+  wilcoxon: boolean;
   cohens_d: boolean;
   shapiro_wilk: boolean;
   descriptives: boolean;
@@ -468,22 +469,24 @@ export interface PairedTTestRequest {
 }
 
 export interface PairedTTestRow {
-  test_key: "student";
+  test_key: "student" | "wilcoxon";
   test_name: string;
   statistic: number;
-  df: number;
+  df: number | null;
   p_value: number;
   mean_diff: number;
-  sd_diff: number;
-  se_diff: number;
-  ci_low: number;
-  ci_high: number;
+  sd_diff: number | null;
+  se_diff: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
   cohens_d: number | null;
+  rank_biserial_r?: number | null;
 }
 
 export interface PairedTTestDiagnosticsResult {
   shapiro_p: number | null;
   normality_violated: boolean | null;
+  recommended_test?: "student" | "wilcoxon";
 }
 
 export interface PairedTTestAnalysisMetadata {
@@ -501,6 +504,7 @@ export interface PairedTTestAnalysisMetadata {
 export interface PairedTTestResponse {
   analysis: PairedTTestAnalysisMetadata;
   ttest_rows: PairedTTestRow[];
+  cohens_d?: number | null;
   assumptions: AssumptionsResult;
   descriptives: GroupDescriptives[];
   difference_sd: number;

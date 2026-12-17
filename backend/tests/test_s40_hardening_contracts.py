@@ -81,6 +81,7 @@ KNOWN_DYNAMIC_PATTERNS = {
     "DescriptivesPane.tsx": {"id"},
     "OneSampleTTestPane.tsx": {"id"},
     "OptionCheckboxGroup.tsx": {"item.explainId"},
+    "PairedTTestPane.tsx": {"statId", "dfId", "pId", "diffId", "ciId", "effectId"},
     "ResultsPane.tsx": {"statId", "dfId", "pId", "diffId", "ciId", "effectId", "explainId"},
 }
 EXPANDED_DYNAMIC_IDS = {
@@ -108,6 +109,14 @@ EXPANDED_DYNAMIC_IDS = {
         for key in ("n", "missing", "mean", "median", "sd", "se", "min", "max", "q1", "q3", "iqr")
     ),
     *(f"one_sample.results.{stat}" for stat in ("t", "df", "p", "mean", "sd", "se")),
+    *(f"paired.results.student.{stat}" for stat in ("t", "df", "p")),
+    "paired.results.mean_diff",
+    "paired.results.ci",
+    "paired.results.cohens_d",
+    *(
+        f"paired.results.wilcoxon.{stat}"
+        for stat in ("w", "p", "hl_diff", "ci", "rank_biserial_r")
+    ),
     *(
         f"ttest.results.{test_key}.{stat}"
         for test_key in ("student", "welch")
@@ -306,6 +315,9 @@ def test_all_frontend_explain_ids_resolve_to_dedicated_fallbacks() -> None:
     assert "ttest.option.mann_whitney" in emitted
     assert "ttest.assumptions.shapiro.badge" in emitted
     assert "ttest.results.mann_whitney.rank_biserial_r" in emitted
+    assert "paired.option.wilcoxon" in emitted
+    assert "paired.assumptions.shapiro.badge" in emitted
+    assert "paired.results.wilcoxon.rank_biserial_r" in emitted
     assert "chi_square.control.rows" in emitted
     assert "chi_square.control.columns" in emitted
 
@@ -448,6 +460,26 @@ def test_constant_decimal_samples_prevent_float64_rounding_dust(tmp_path: Path) 
             unequal_paired_ds,
             PairedTTestRequest(dataset_id="pair_neq", variable_1="a", variable_2="b"),
         )
+    unequal_wx_res = engine.run_paired_ttest(
+        unequal_paired_ds,
+        PairedTTestRequest(
+            dataset_id="pair_neq",
+            variable_1="a",
+            variable_2="b",
+            options=PairedTTestOptions(student_t=False, wilcoxon=True),
+        ),
+    )
+    assert unequal_wx_res.ttest_rows[0].test_key == "wilcoxon"
+    assert unequal_wx_res.ttest_rows[0].statistic == 6.0
+    assert unequal_wx_res.ttest_rows[0].p_value == pytest.approx(0.25)
+    assert unequal_wx_res.ttest_rows[0].mean_diff == pytest.approx(0.1)
+    assert unequal_wx_res.ttest_rows[0].ci_low is None
+    assert unequal_wx_res.ttest_rows[0].rank_biserial_r == 1.0
+    unequal_paired_path = tmp_path / "pair_neq.csv"
+    unequal_paired_path.write_text(unequal_paired_csv, encoding="utf-8")
+    unequal_paired_out = _run_syntax(unequal_wx_res.python_syntax, unequal_paired_path)
+    assert "Wilcoxon W: W=6.0, p=0.25000, HL=0.100, 95% CI=NA" in unequal_paired_out
+    assert "Rank-Biserial r: 1.000" in unequal_paired_out
 
     equal_paired_csv = "a,b\n0.1,0.1\n0.1,0.1\n0.1,0.1\n"
     equal_paired_ds = parse_csv_bytes(equal_paired_csv.encode("utf-8"), "pair_eq", "pair_eq.csv")
@@ -459,6 +491,7 @@ def test_constant_decimal_samples_prevent_float64_rounding_dust(tmp_path: Path) 
             variable_2="b",
             options=PairedTTestOptions(
                 student_t=True,
+                wilcoxon=True,
                 cohens_d=True,
                 shapiro_wilk=True,
                 descriptives=True,
@@ -471,11 +504,20 @@ def test_constant_decimal_samples_prevent_float64_rounding_dust(tmp_path: Path) 
     assert equal_paired_res.ttest_rows[0].sd_diff == 0.0
     assert equal_paired_res.ttest_rows[0].se_diff == 0.0
     assert equal_paired_res.ttest_rows[0].cohens_d is None
+    assert equal_paired_res.ttest_rows[1].test_key == "wilcoxon"
+    assert equal_paired_res.ttest_rows[1].statistic == 0.0
+    assert equal_paired_res.ttest_rows[1].p_value == 1.0
+    assert equal_paired_res.ttest_rows[1].mean_diff == 0.0
+    assert equal_paired_res.ttest_rows[1].ci_low is None
+    assert equal_paired_res.ttest_rows[1].ci_high is None
+    assert equal_paired_res.ttest_rows[1].rank_biserial_r == 0.0
     equal_paired_path = tmp_path / "pair_eq.csv"
     equal_paired_path.write_text(equal_paired_csv, encoding="utf-8")
     paired_out = _run_syntax(equal_paired_res.python_syntax, equal_paired_path)
     assert "Difference: mean=0.000, sd=0.000, se=0.000" in paired_out
     assert "Student's t: t=0.000, df=2, p=1.00000" in paired_out
+    assert "Wilcoxon W: W=0.0, p=1.00000, HL=0.000, 95% CI=NA" in paired_out
+    assert "Rank-Biserial r: 0.000" in paired_out
 
     one_sample_csv = "score\n0.1\n0.1\n0.1\n"
     one_sample_ds = parse_csv_bytes(one_sample_csv.encode("utf-8"), "os_eq", "os_eq.csv")

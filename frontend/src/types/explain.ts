@@ -53,7 +53,7 @@ export interface ExplainDiagnosticsSummary {
   equal_variance_violated?: boolean | null;
   shapiro_p_min?: number | null;
   normality_violated?: boolean | null;
-  recommended_test?: "student" | "welch" | "mann_whitney" | "fisher" | "pearson_chi2" | "fisher_exact" | null;
+  recommended_test?: "student" | "welch" | "mann_whitney" | "wilcoxon" | "fisher" | "pearson_chi2" | "fisher_exact" | null;
   chi_min_expected?: number | null;
   chi_cells_below_5?: number | null;
   chi_total_cells?: number | null;
@@ -90,6 +90,11 @@ export interface ExplainResultsSummary {
   paired_sd_diff?: number | null;
   paired_ci_low?: number | null;
   paired_ci_high?: number | null;
+  wilcoxon_w?: number | null;
+  wilcoxon_p?: number | null;
+  wilcoxon_hl?: number | null;
+  wilcoxon_ci_low?: number | null;
+  wilcoxon_ci_high?: number | null;
   one_sample_t?: number | null;
   one_sample_df?: number | null;
   one_sample_p?: number | null;
