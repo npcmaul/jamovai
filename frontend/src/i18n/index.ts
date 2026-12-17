@@ -1,6 +1,7 @@
 import { type UiLanguage, useUiPrefsStore } from "../store/uiPrefsStore";
+import { WORKSPACE_DICT } from "./workspace";
 
-const DICT = {
+const CORE_DICT = {
   "lang.toggleAria": ["Switch interface language", "Ganti bahasa antarmuka"],
   "lang.toggleTitle": ["Switch language (EN / ID)", "Ganti bahasa (EN / ID)"],
   "topbar.subtitle.descriptives": ["Exploration · Descriptives", "Eksplorasi · Deskriptif"],
@@ -91,12 +92,26 @@ const DICT = {
   ],
 } as const satisfies Record<string, readonly [string, string]>;
 
+export const DICT = {
+  ...CORE_DICT,
+  ...WORKSPACE_DICT,
+} as const satisfies Record<string, readonly [string, string]>;
+
 export type TranslationKey = keyof typeof DICT;
 
-export const translate = (language: UiLanguage, key: TranslationKey): string =>
-  DICT[key][language === "id" ? 1 : 0];
+export const translate = (
+  language: UiLanguage,
+  key: TranslationKey,
+  params?: Record<string, string | number>,
+): string => {
+  const raw = DICT[key][language === "id" ? 1 : 0];
+  return params ? raw.replace(/\{(\w+)\}/g, (_, k: string) => String(params[k] ?? `{${k}}`)) : raw;
+};
 
-export function useT(): { language: UiLanguage; t: (key: TranslationKey) => string } {
+export function useT(): {
+  language: UiLanguage;
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string;
+} {
   const language = useUiPrefsStore((s) => s.language);
-  return { language, t: (key) => translate(language, key) };
+  return { language, t: (key, params) => translate(language, key, params) };
 }

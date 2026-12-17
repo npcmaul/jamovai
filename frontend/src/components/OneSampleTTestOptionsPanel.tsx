@@ -1,78 +1,20 @@
 import { useState } from "react";
+import { type TranslationKey, useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
-import {
-  isNumericOutcomeColumn,
-  type OneSampleTTestOptions,
-} from "../types/api";
-import { OptionCheckboxGroup } from "./OptionCheckboxGroup";
+import { isNumericOutcomeColumn, type OneSampleTTestOptions } from "../types/api";
+import { OptionCheckboxGroup, type OptionSpec } from "./OptionCheckboxGroup";
 
-interface CheckboxSpec {
-  key: keyof OneSampleTTestOptions;
-  label: string;
-  hint: string;
-  explainId: string;
-}
-
-const GROUPS: { title: string; items: CheckboxSpec[] }[] = [
-  {
-    title: "Test",
-    items: [
-      {
-        key: "student_t",
-        label: "Student's t",
-        hint: "Compares the average with the test value",
-        explainId: "one_sample.option.student_t",
-      },
-    ],
-  },
-  {
-    title: "Effect Size",
-    items: [
-      {
-        key: "cohens_d",
-        label: "Effect size (Cohen's d)",
-        hint: "Difference from the test value in spread units",
-        explainId: "one_sample.option.cohens_d",
-      },
-    ],
-  },
-  {
-    title: "Assumption Checks",
-    items: [
-      {
-        key: "shapiro_wilk",
-        label: "Normality (Shapiro-Wilk)",
-        hint: "Checks the shape of the selected values",
-        explainId: "one_sample.option.shapiro_wilk",
-      },
-    ],
-  },
-  {
-    title: "Descriptives",
-    items: [
-      {
-        key: "descriptives",
-        label: "Descriptives",
-        hint: "Shows the selected column summary",
-        explainId: "one_sample.option.descriptives",
-      },
-    ],
-  },
-  {
-    title: "Plots",
-    items: [
-      {
-        key: "boxplot",
-        label: "Boxplot",
-        hint: "Shows spread, middle, and unusual values",
-        explainId: "one_sample.option.boxplot",
-      },
-    ],
-  },
+const GROUPS: { titleKey: TranslationKey; items: OptionSpec<keyof OneSampleTTestOptions>[] }[] = [
+  { titleKey: "ws.test", items: [{ key: "student_t", labelKey: "ws.studentT", hintKey: "os.tHint", explainId: "one_sample.option.student_t" }] },
+  { titleKey: "ws.effectSize", items: [{ key: "cohens_d", labelKey: "os.d", hintKey: "os.dHint", explainId: "one_sample.option.cohens_d" }] },
+  { titleKey: "ws.assumptions", items: [{ key: "shapiro_wilk", labelKey: "ws.shapiroShort", hintKey: "os.shapiroHint", explainId: "one_sample.option.shapiro_wilk" }] },
+  { titleKey: "ws.descriptives", items: [{ key: "descriptives", labelKey: "ws.descriptives", hintKey: "os.descHint", explainId: "one_sample.option.descriptives" }] },
+  { titleKey: "ws.plots", items: [{ key: "boxplot", labelKey: "ws.boxplot", hintKey: "os.boxplotHint", explainId: "one_sample.option.boxplot" }] },
 ];
 
 export function OneSampleTTestOptionsPanel() {
+  const { t } = useT();
   const columns = useWorkspaceStore((s) => s.columns);
   const variable = useWorkspaceStore((s) => s.oneSampleVariable);
   const testValue = useWorkspaceStore((s) => s.oneSampleTestValue);
@@ -82,10 +24,8 @@ export function OneSampleTTestOptionsPanel() {
   const toggleOption = useWorkspaceStore((s) => s.toggleOneSampleOption);
   const activeExplainId = useExplainStore((s) => s.activeTarget?.id ?? null);
   const numericColumns = columns.filter(isNumericOutcomeColumn);
-  const [testValueDraft, setTestValueDraft] = useState<{
-    synced: number;
-    text: string;
-  }>(() => ({
+  const sectionLabel = t("os.optSection");
+  const [testValueDraft, setTestValueDraft] = useState<{ synced: number; text: string }>(() => ({
     synced: testValue,
     text: Number.isFinite(testValue) ? String(testValue) : "",
   }));
@@ -98,7 +38,7 @@ export function OneSampleTTestOptionsPanel() {
   return (
     <section
       data-testid="one-sample-options"
-      data-explain-section="One-Sample T-Test Options"
+      data-explain-section={sectionLabel}
       data-card-accent="cerulean"
       style={{
         backgroundColor: "var(--bg-control-card)",
@@ -109,71 +49,50 @@ export function OneSampleTTestOptionsPanel() {
       className="overflow-hidden rounded-xl border border-l-4 shadow-2xs"
     >
       <div
-        style={{
-          borderColor: "var(--border-hairline)",
-          backgroundColor: "var(--card-header-cerulean)",
-        }}
+        style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--card-header-cerulean)" }}
         className="border-b px-4 py-3"
       >
-        <h2
-          style={{ color: "var(--accent)" }}
-          className="text-xs font-semibold tracking-wide uppercase"
-        >
-          One-Sample T-Test
+        <h2 style={{ color: "var(--accent)" }} className="text-xs font-semibold tracking-wide uppercase">
+          {t("os.title")}
         </h2>
         <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-          Compare one numeric average with a chosen test value
+          {t("os.optSubtitle")}
         </p>
       </div>
 
       <div className="space-y-3.5 p-4">
         <fieldset
-          style={{
-            borderColor: "var(--border-hairline)",
-            borderLeftColor: "var(--accent-indigo)",
-            backgroundColor: "var(--bg-subtle)",
-          }}
+          style={{ borderColor: "var(--border-hairline)", borderLeftColor: "var(--accent-indigo)", backgroundColor: "var(--bg-subtle)" }}
           className="space-y-3 rounded-lg border border-l-2 p-2.5"
         >
-          <legend
-            style={{ color: "var(--accent-indigo)" }}
-            className="px-1 text-[11px] font-semibold tracking-wide uppercase"
-          >
-            Sample and benchmark
+          <legend style={{ color: "var(--accent-indigo)" }} className="px-1 text-[11px] font-semibold tracking-wide uppercase">
+            {t("os.legend")}
           </legend>
           <div>
             <label
               htmlFor="one-sample-variable"
               data-explain-id="one_sample.control.variable"
               data-explain-kind="option_control"
-              data-explain-label="One-sample variable"
-              data-explain-parent="One-Sample T-Test Options"
+              data-explain-label={t("os.varOptLabel")}
+              data-explain-parent={sectionLabel}
               data-explain-value={variable || undefined}
               data-explain-variable={variable || undefined}
-              data-explain-active={
-                activeExplainId === "one_sample.control.variable"
-                  ? "true"
-                  : undefined
-              }
+              data-explain-active={activeExplainId === "one_sample.control.variable" ? "true" : undefined}
               style={{ color: "var(--ink-secondary)" }}
               className="mb-1 block text-xs font-medium"
             >
-              Variable (numeric)
+              {t("os.varField")}
             </label>
             <select
               id="one-sample-variable"
               value={variable}
               onChange={(event) => setVariable(event.target.value)}
               disabled={numericColumns.length === 0}
-              style={{
-                backgroundColor: "var(--bg-control-card)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--ink-primary)",
-              }}
+              style={{ backgroundColor: "var(--bg-control-card)", borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
               className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none disabled:opacity-50"
             >
               {numericColumns.length === 0 ? (
-                <option value="">No numeric columns</option>
+                <option value="">{t("ws.noNumeric")}</option>
               ) : (
                 numericColumns.map((column) => (
                   <option key={column.name} value={column.name}>
@@ -189,20 +108,14 @@ export function OneSampleTTestOptionsPanel() {
               htmlFor="one-sample-test-value"
               data-explain-id="one_sample.control.test_value"
               data-explain-kind="option_control"
-              data-explain-label="One-sample test value"
-              data-explain-parent="One-Sample T-Test Options"
-              data-explain-value={
-                Number.isFinite(testValue) ? String(testValue) : undefined
-              }
-              data-explain-active={
-                activeExplainId === "one_sample.control.test_value"
-                  ? "true"
-                  : undefined
-              }
+              data-explain-label={t("os.valOptLabel")}
+              data-explain-parent={sectionLabel}
+              data-explain-value={Number.isFinite(testValue) ? String(testValue) : undefined}
+              data-explain-active={activeExplainId === "one_sample.control.test_value" ? "true" : undefined}
               style={{ color: "var(--ink-secondary)" }}
               className="mb-1 block text-xs font-medium"
             >
-              Test value
+              {t("os.valField")}
             </label>
             <input
               id="one-sample-test-value"
@@ -216,11 +129,7 @@ export function OneSampleTTestOptionsPanel() {
                 setTestValueDraft({ synced: parsed, text: raw });
                 setTestValue(parsed);
               }}
-              style={{
-                backgroundColor: "var(--bg-control-card)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--ink-primary)",
-              }}
+              style={{ backgroundColor: "var(--bg-control-card)", borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
               className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none"
             />
           </div>
@@ -228,17 +137,17 @@ export function OneSampleTTestOptionsPanel() {
 
         {GROUPS.map((group) => (
           <OptionCheckboxGroup
-            key={group.title}
-            title={group.title}
+            key={group.titleKey}
+            titleKey={group.titleKey}
             items={group.items}
             values={options}
             onToggle={toggleOption}
             accentVar={
-              group.title === "Test" || group.title === "Effect Size"
+              group.titleKey === "ws.test" || group.titleKey === "ws.effectSize"
                 ? "var(--accent-indigo)"
                 : "var(--accent)"
             }
-            explainParent="One-Sample T-Test Options"
+            explainParentKey="os.optSection"
             activeExplainId={activeExplainId}
           />
         ))}

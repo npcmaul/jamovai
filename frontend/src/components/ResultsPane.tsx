@@ -1,17 +1,15 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
+import { useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import { formatGroupDisplay, formatVariableDisplay, lookupValueLabel } from "../types/api";
-import { AnalysisErrorAlert, SyntaxPreviewButton } from "./AnalysisChrome";
+import { AnalysisEmptyState, AnalysisErrorAlert, AnalysisHeader } from "./AnalysisChrome";
 import { BoxplotSVG } from "./BoxplotSVG";
 import { SyntaxDrawer } from "./SyntaxDrawer";
 
 export function formatPValue(p: number): string {
-  if (p < 0.001) {
-    return "< .001";
-  }
-  return p.toFixed(3);
+  return p < 0.001 ? "< .001" : p.toFixed(3);
 }
 
 export function formatNum(value: number, digits = 3): string {
@@ -23,12 +21,13 @@ function cellEx(
   label: string,
   value: string,
   activeId: string | null,
+  parent: string,
 ) {
   if (!id) return {};
   return {
     "data-explain-kind": "table_cell" as const,
     "data-explain-label": label,
-    "data-explain-parent": "Independent Samples T-Test Results Table",
+    "data-explain-parent": parent,
     "data-explain-value": value,
     "data-explain-active": activeId === id ? ("true" as const) : undefined,
   };
@@ -78,6 +77,7 @@ function AssumptionStatusBadge({
 }
 
 export function ResultsPane() {
+  const { t } = useT();
   const result = useWorkspaceStore((s) => s.result);
   const columns = useWorkspaceStore((s) => s.columns);
   const options = useWorkspaceStore((s) => s.options);
@@ -89,11 +89,13 @@ export function ResultsPane() {
   const activeExplainLabel = activeTarget?.label ?? null;
   const [isSyntaxOpen, setIsSyntaxOpen] = useState(false);
 
+  const sectionLabel = t("ind.resSection");
+
   if (analyzeError) {
     return (
       <AnalysisErrorAlert
-        section="Statistical Results"
-        title="Unable to run Independent t-Test"
+        section={sectionLabel}
+        title={t("ind.errTitle")}
         message={analyzeError}
       />
     );
@@ -101,22 +103,11 @@ export function ResultsPane() {
 
   if (!result) {
     return (
-      <section
-        data-explain-section="Statistical Results"
-        className="py-12 text-center"
-      >
-        <p
-          style={{ color: "var(--accent-indigo)" }}
-          className="mb-2 text-[11px] font-semibold tracking-wider uppercase"
-        >
-          Results Document
-        </p>
-        <p style={{ color: "var(--ink-muted)" }} className="text-sm">
-          {isAnalyzing
-            ? "Running statistical analysis..."
-            : "Select a dataset and variables on the left to view APA results."}
-        </p>
-      </section>
+      <AnalysisEmptyState
+        section={sectionLabel}
+        accentVar="var(--accent-indigo)"
+        message={isAnalyzing ? t("ind.running") : t("ind.empty")}
+      />
     );
   }
 
@@ -143,24 +134,22 @@ export function ResultsPane() {
     analysis.group_order.length === 2
       ? `${formatGroupDisplay(analysis.group_order[0]!, grpCol)} − ${formatGroupDisplay(analysis.group_order[1]!, grpCol)}`
       : "";
+  const tableParent = t("ind.tableParent");
+  const headerParent = t("ind.headerParent");
+  const shapiroParent = t("ws.shapiroParent");
+  const leveneParent = t("ind.leveneParent");
+  const pooledLabel = t("ind.shapiroP", { scope: t("ind.pooled") });
 
   return (
-    <article data-explain-section="Statistical Results" className="space-y-8">
-      {/* Document Sheet Header */}
-      <header
-        style={{ borderColor: "var(--divider-workspace)" }}
-        className="flex flex-wrap items-baseline justify-between gap-3 border-b pb-4"
-      >
-        <div>
-          <p
-            style={{ color: "var(--accent-indigo)" }}
-            className="mb-1 text-[11px] font-semibold tracking-wider uppercase"
-          >
-            Results
-          </p>
-          <h2 className="text-lg font-semibold tracking-tight">Independent Samples T-Test</h2>
-          <p style={{ color: "var(--ink-muted)" }} className="mt-0.5 text-xs">
-            Outcome:{" "}
+    <article data-explain-section={sectionLabel} className="space-y-8">
+      <AnalysisHeader
+        title={t("ind.title")}
+        accentVar="var(--accent-indigo)"
+        syntaxOpen={isSyntaxOpen}
+        onToggleSyntax={() => setIsSyntaxOpen((prev) => !prev)}
+        subtitle={
+          <>
+            {t("ind.outcome")}{" "}
             <span
               style={{ color: "var(--ink-primary)" }}
               className="font-medium"
@@ -168,7 +157,7 @@ export function ResultsPane() {
             >
               {formatVariableDisplay(analysis.dependent_var, columns)}
             </span>{" "}
-            by{" "}
+            {t("ws.by")}{" "}
             <span
               style={{ color: "var(--ink-primary)" }}
               className="font-medium"
@@ -177,119 +166,100 @@ export function ResultsPane() {
               {formatVariableDisplay(analysis.grouping_var, columns)}
             </span>{" "}
             · N = <span className="tabular-nums">{analysis.n_used}</span>
-            {analysis.n_missing > 0 ? ` (${analysis.n_missing} missing dropped)` : ""}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {varianceViolated && (
-            <div
-              role="status"
-              data-explain-id="ttest.assumptions.levene.badge"
-              data-explain-kind="diagnostic_badge"
-              data-explain-label="Variance Violation Badge (Levene's Test)"
-              data-explain-parent="Independent Samples T-Test Header"
-              data-explain-value={String(diagnostics.levene_p ?? "")}
-              data-explain-active={
-                activeExplainId === "ttest.assumptions.levene.badge" ? "true" : undefined
-              }
-              style={{
-                backgroundColor: "var(--warn-bg)",
-                borderColor: "var(--warn-border)",
-                color: "var(--warn-ink)",
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
-            >
-              <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3.5 w-3.5" />
-              <span>
-                Variance Violation (Levene p = {formatPValue(diagnostics.levene_p ?? 0)}) — prefer
-                Welch&apos;s t
-              </span>
-            </div>
-          )}
-
-          {normalityViolated && (
-            <div
-              role="status"
-              data-explain-id="ttest.assumptions.shapiro.badge"
-              data-explain-kind="diagnostic_badge"
-              data-explain-label="Normality Violation Badge (Shapiro-Wilk)"
-              data-explain-parent="Independent Samples T-Test Header"
-              data-explain-value={String(diagnostics.shapiro_p_min ?? "")}
-              data-explain-active={activeExplainId === "ttest.assumptions.shapiro.badge" ? "true" : undefined}
-              style={{ backgroundColor: "var(--warn-bg)", borderColor: "var(--warn-border)", color: "var(--warn-ink)" }}
-              className="inline-flex flex-wrap items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
-            >
-              <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3.5 w-3.5" />
-              <span>
-                Normality Violation (Shapiro-Wilk p = {formatPValue(diagnostics.shapiro_p_min ?? 0)})
-                — prefer Mann-Whitney U
-              </span>
-              {!options.mann_whitney && (
-                <button
-                  type="button"
-                  data-testid="enable-mann-whitney-button"
-                  data-explain-id="ttest.option.mann_whitney"
-                  data-explain-kind="option_control"
-                  data-explain-label="Enable Mann-Whitney U"
-                  data-explain-parent="Independent Samples T-Test Header"
-                  data-explain-value={String(options.mann_whitney)}
-                  data-explain-active={activeExplainId === "ttest.option.mann_whitney" ? "true" : undefined}
-                  onClick={(e) => {
-                    if (!e.ctrlKey && !e.metaKey && !useWorkspaceStore.getState().options.mann_whitney) {
-                      toggleOption("mann_whitney");
-                    }
-                  }}
-                  style={{ backgroundColor: "var(--accent-indigo)", color: "var(--accent-fg)" }}
-                  className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition hover:opacity-90"
-                >
-                  Enable Mann-Whitney U
-                </button>
-              )}
-            </div>
-          )}
-
-          <SyntaxPreviewButton
-            isOpen={isSyntaxOpen}
-            onToggle={() => setIsSyntaxOpen((prev) => !prev)}
-          />
-        </div>
-      </header>
+            {analysis.n_missing > 0 ? t("ind.missingDropped", { count: analysis.n_missing }) : ""}
+          </>
+        }
+        actions={
+          <>
+            {varianceViolated && (
+              <div
+                role="status"
+                data-explain-id="ttest.assumptions.levene.badge"
+                data-explain-kind="diagnostic_badge"
+                data-explain-label={t("ind.leveneViolLabel")}
+                data-explain-parent={headerParent}
+                data-explain-value={String(diagnostics.levene_p ?? "")}
+                data-explain-active={activeExplainId === "ttest.assumptions.levene.badge" ? "true" : undefined}
+                style={{ backgroundColor: "var(--warn-bg)", borderColor: "var(--warn-border)", color: "var(--warn-ink)" }}
+                className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
+              >
+                <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3.5 w-3.5" />
+                <span>{t("ind.leveneBadge", { p: formatPValue(diagnostics.levene_p ?? 0) })}</span>
+              </div>
+            )}
+            {normalityViolated && (
+              <div
+                role="status"
+                data-explain-id="ttest.assumptions.shapiro.badge"
+                data-explain-kind="diagnostic_badge"
+                data-explain-label={t("ind.shapiroViolLabel")}
+                data-explain-parent={headerParent}
+                data-explain-value={String(diagnostics.shapiro_p_min ?? "")}
+                data-explain-active={activeExplainId === "ttest.assumptions.shapiro.badge" ? "true" : undefined}
+                style={{ backgroundColor: "var(--warn-bg)", borderColor: "var(--warn-border)", color: "var(--warn-ink)" }}
+                className="inline-flex flex-wrap items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
+              >
+                <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3.5 w-3.5" />
+                <span>{t("ind.shapiroBadge", { p: formatPValue(diagnostics.shapiro_p_min ?? 0) })}</span>
+                {!options.mann_whitney && (
+                  <button
+                    type="button"
+                    data-testid="enable-mann-whitney-button"
+                    data-explain-id="ttest.option.mann_whitney"
+                    data-explain-kind="option_control"
+                    data-explain-label={t("ind.enableMw")}
+                    data-explain-parent={headerParent}
+                    data-explain-value={String(options.mann_whitney)}
+                    data-explain-active={activeExplainId === "ttest.option.mann_whitney" ? "true" : undefined}
+                    onClick={(e) => {
+                      if (!e.ctrlKey && !e.metaKey && !useWorkspaceStore.getState().options.mann_whitney) {
+                        toggleOption("mann_whitney");
+                      }
+                    }}
+                    style={{ backgroundColor: "var(--accent-indigo)", color: "var(--accent-fg)" }}
+                    className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition hover:opacity-90"
+                  >
+                    {t("ind.enableMw")}
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        }
+      />
 
       {isSyntaxOpen && <SyntaxDrawer code={python_syntax} />}
 
-      {/* Main Independent Samples T-Test APA Table (direct on document sheet) */}
       <section className="space-y-3">
         <div>
-          <h3 className="text-sm font-semibold">Independent Samples T-Test</h3>
+          <h3 className="text-sm font-semibold">{t("ind.title")}</h3>
           {contrastLabel && (
             <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
               {hasMannWhitney
-                ? `Difference = ${contrastLabel} (mean difference for t-tests; Hodges-Lehmann shift for Mann-Whitney U)`
-                : `Mean difference = ${contrastLabel}`}
+                ? t("ind.diffBoth", { contrast: contrastLabel })
+                : t("ind.diffMean", { contrast: contrastLabel })}
             </p>
           )}
         </div>
 
         {ttest_rows.length === 0 ? (
           <p style={{ color: "var(--ink-muted)" }} className="py-2 text-xs italic">
-            Enable Student&apos;s t, Welch&apos;s t, or Mann-Whitney U in the left control panel to
-            display test statistics.
+            {t("ind.noTests")}
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="apa-table">
               <thead>
                 <tr>
-                  <th>Test</th>
-                  <th>{hasMannWhitney ? (hasParametric ? "Statistic (t / U)" : "Statistic (U)") : "Statistic (t)"}</th>
+                  <th>{t("ws.test")}</th>
+                  <th>{hasMannWhitney ? (hasParametric ? t("ind.statBoth") : t("ind.statU")) : t("ind.statT")}</th>
                   <th>df</th>
                   <th>p</th>
-                  <th>{hasMannWhitney ? (hasParametric ? "Difference" : "Hodges-Lehmann Δ") : "Mean diff"}</th>
-                  <th>SE diff</th>
+                  <th>{hasMannWhitney ? (hasParametric ? t("ind.diffCol") : t("ind.hlCol")) : t("ind.meanDiffCol")}</th>
+                  <th>{t("ind.seDiffCol")}</th>
                   <th>95% CI</th>
                   {showCohensD && (
-                    <th>{hasMannWhitney ? (hasParametric ? "Effect Size" : "Rank-Biserial r") : "Cohen's d"}</th>
+                    <th>{hasMannWhitney ? (hasParametric ? t("ws.effectSize") : t("ind.rankBisCol")) : t("ind.cohensDCol")}</th>
                   )}
                 </tr>
               </thead>
@@ -322,31 +292,31 @@ export function ResultsPane() {
                               style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" }}
                               className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
                             >
-                              Recommended
+                              {t("ind.recommended")}
                             </span>
                           )}
                         </span>
                       </td>
-                      <td data-explain-id={statId} {...cellEx(statId, `${row.test_name} statistic`, String(row.statistic), activeExplainId)}>
+                      <td data-explain-id={statId} {...cellEx(statId, t("ws.statLabel", { name: row.test_name }), String(row.statistic), activeExplainId, tableParent)}>
                         {formatNum(row.statistic, isMw ? 1 : 3)}
                       </td>
-                      <td data-explain-id={dfId} {...cellEx(dfId, `${row.test_name} degrees of freedom`, String(row.df ?? ""), activeExplainId)}>
+                      <td data-explain-id={dfId} {...cellEx(dfId, t("ws.dfLabel", { name: row.test_name }), String(row.df ?? ""), activeExplainId, tableParent)}>
                         {row.df !== null ? formatNum(row.df, row.test_key === "student" ? 0 : 2) : "—"}
                       </td>
-                      <td data-explain-id={pId} {...cellEx(pId, `${row.test_name} p-value`, String(row.p_value), activeExplainId)} className={row.p_value < 0.05 ? "font-semibold" : undefined}>
+                      <td data-explain-id={pId} {...cellEx(pId, t("ws.pLabel", { name: row.test_name }), String(row.p_value), activeExplainId, tableParent)} className={row.p_value < 0.05 ? "font-semibold" : undefined}>
                         {formatPValue(row.p_value)}
                       </td>
-                      <td data-explain-id={diffId} {...cellEx(diffId, "Hodges-Lehmann location shift", String(row.mean_diff), activeExplainId)}>
+                      <td data-explain-id={diffId} {...cellEx(diffId, t("ind.hlLabel"), String(row.mean_diff), activeExplainId, tableParent)}>
                         {formatNum(row.mean_diff, 3)}
                       </td>
                       <td>{row.se_diff !== null ? formatNum(row.se_diff, 3) : "—"}</td>
-                      <td data-explain-id={ciId} {...cellEx(ciId, "Mann-Whitney 95% confidence interval", ciText ?? "", activeExplainId)}>
+                      <td data-explain-id={ciId} {...cellEx(ciId, t("ind.mwCiLabel"), ciText ?? "", activeExplainId, tableParent)}>
                         {ciText ?? "—"}
                       </td>
                       {showCohensD && (
                         <td
                           data-explain-id={effectId}
-                          {...cellEx(effectId, isMw ? "Mann-Whitney U Rank-Biserial r" : `${row.test_name} Cohen's d`, effectVal !== null ? String(effectVal) : "", activeExplainId)}
+                          {...cellEx(effectId, isMw ? t("ind.mwRLabel") : t("ind.cohensDLabel", { name: row.test_name }), effectVal !== null ? String(effectVal) : "", activeExplainId, tableParent)}
                         >
                           {effectVal === null ? "—" : hasMannWhitney && hasParametric ? (
                             isMw ? <>r<sub>rb</sub> = {formatNum(effectVal, 3)}</> : `d = ${formatNum(effectVal, 3)}`
@@ -362,42 +332,29 @@ export function ResultsPane() {
         )}
         {hasMannWhitney && (
           <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-            Note. Mann-Whitney U reports the Hodges-Lehmann location shift, distribution-free 95%
-            CI{hasSmallMwCi ? " (unavailable for very small groups)" : ""}, and Rank-Biserial r.
+            {t("ind.mwNote", { small: hasSmallMwCi ? t("ind.mwSmallCi") : "" })}
           </p>
         )}
       </section>
 
-      {/* Assumption Checks (direct on document sheet) */}
       {(assumptions.levene !== null || assumptions.shapiro_wilk !== null) && (
-        <section
-          style={{ borderColor: "var(--divider-workspace)" }}
-          className="space-y-5 border-t pt-6"
-        >
-          <h3 className="text-sm font-semibold">Assumption Checks</h3>
+        <section style={{ borderColor: "var(--divider-workspace)" }} className="space-y-5 border-t pt-6">
+          <h3 className="text-sm font-semibold">{t("ws.assumptions")}</h3>
 
           {assumptions.levene !== null && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 style={{ color: "var(--ink-secondary)" }} className="text-xs font-semibold">
-                  Homogeneity of Variances Test (Levene&apos;s, center = mean)
+                  {t("ind.leveneTitle")}
                 </h4>
                 <AssumptionStatusBadge
                   explainId="ttest.assumptions.levene.badge"
-                  label={
-                    assumptions.levene.violated
-                      ? "Variance Violation Badge (Levene's Test)"
-                      : "Homogeneity Status Badge (Levene's Test)"
-                  }
+                  label={assumptions.levene.violated ? t("ind.leveneViolLabel") : t("ind.leveneOkLabel")}
                   value={assumptions.levene.p_value}
-                  parent="Homogeneity of Variances Table"
+                  parent={leveneParent}
                   violated={assumptions.levene.violated}
                   activeId={activeExplainId}
-                  text={
-                    assumptions.levene.violated
-                      ? "Variance Violation — Use Welch's t"
-                      : "Equal variances plausible"
-                  }
+                  text={assumptions.levene.violated ? t("ind.leveneWarn") : t("ind.leveneOk")}
                 />
               </div>
 
@@ -405,7 +362,7 @@ export function ResultsPane() {
                 <table className="apa-table">
                   <thead>
                     <tr>
-                      <th>Variable</th>
+                      <th>{t("ws.variable")}</th>
                       <th>F</th>
                       <th>df1</th>
                       <th>df2</th>
@@ -414,11 +371,7 @@ export function ResultsPane() {
                   </thead>
                   <tbody>
                     <tr>
-                      <td
-                        title={
-                          depCol?.label ? `${analysis.dependent_var}: ${depCol.label}` : undefined
-                        }
-                      >
+                      <td title={depCol?.label ? `${analysis.dependent_var}: ${depCol.label}` : undefined}>
                         {formatVariableDisplay(analysis.dependent_var, columns)}
                       </td>
                       <td>{formatNum(assumptions.levene.statistic, 3)}</td>
@@ -427,15 +380,11 @@ export function ResultsPane() {
                       <td
                         data-explain-id="ttest.assumptions.levene.p"
                         data-explain-kind="table_cell"
-                        data-explain-label="Levene's test p-value"
-                        data-explain-parent="Homogeneity of Variances Table"
+                        data-explain-label={t("ind.leveneP")}
+                        data-explain-parent={leveneParent}
                         data-explain-value={String(assumptions.levene.p_value)}
-                        data-explain-active={
-                          activeExplainId === "ttest.assumptions.levene.p" ? "true" : undefined
-                        }
-                        style={
-                          assumptions.levene.violated ? { color: "var(--warn-ink)" } : undefined
-                        }
+                        data-explain-active={activeExplainId === "ttest.assumptions.levene.p" ? "true" : undefined}
+                        style={assumptions.levene.violated ? { color: "var(--warn-ink)" } : undefined}
                         className={assumptions.levene.violated ? "font-semibold" : undefined}
                       >
                         {formatPValue(assumptions.levene.p_value)}
@@ -445,8 +394,7 @@ export function ResultsPane() {
                 </table>
               </div>
               <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-                Note. A low p-value (&lt; .05) suggests a violation of the assumption of equal
-                variances.
+                {t("ind.leveneNote")}
               </p>
             </div>
           )}
@@ -455,24 +403,16 @@ export function ResultsPane() {
             <div className="space-y-2 pt-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 style={{ color: "var(--ink-secondary)" }} className="text-xs font-semibold">
-                  Normality Test (Shapiro-Wilk)
+                  {t("ws.shapiroTitle")}
                 </h4>
                 <AssumptionStatusBadge
                   explainId="ttest.assumptions.shapiro.badge"
-                  label={
-                    assumptions.shapiro_wilk.violated
-                      ? "Normality Departure Badge (Shapiro-Wilk)"
-                      : "Normality Status Badge (Shapiro-Wilk)"
-                  }
+                  label={assumptions.shapiro_wilk.violated ? t("ind.shapiroDepLabel") : t("ind.shapiroOkLabel")}
                   value={assumptions.shapiro_wilk.p_min}
-                  parent="Normality Test Table"
+                  parent={shapiroParent}
                   violated={assumptions.shapiro_wilk.violated}
                   activeId={activeExplainId}
-                  text={
-                    assumptions.shapiro_wilk.violated
-                      ? "Normality departure detected"
-                      : "Normality plausible (p ≥ .05)"
-                  }
+                  text={assumptions.shapiro_wilk.violated ? t("ws.normalityBad") : t("ws.normalityOk")}
                 />
               </div>
 
@@ -480,7 +420,7 @@ export function ResultsPane() {
                 <table className="apa-table">
                   <thead>
                     <tr>
-                      <th>Subset</th>
+                      <th>{t("ind.subset")}</th>
                       <th>N</th>
                       <th>W</th>
                       <th>p</th>
@@ -488,18 +428,18 @@ export function ResultsPane() {
                   </thead>
                   <tbody>
                     <tr>
-                      <td>Pooled Residuals</td>
+                      <td>{t("ind.pooled")}</td>
                       <td>{analysis.n_used}</td>
                       <td>{formatNum(assumptions.shapiro_wilk.residuals_statistic, 3)}</td>
                       <td
                         data-explain-id="ttest.assumptions.shapiro.p"
                         data-explain-kind="table_cell"
-                        data-explain-label="Shapiro-Wilk p-value (Pooled Residuals)"
-                        data-explain-parent="Normality Test Table"
+                        data-explain-label={pooledLabel}
+                        data-explain-parent={shapiroParent}
                         data-explain-value={String(assumptions.shapiro_wilk.residuals_p_value)}
                         data-explain-active={
                           activeExplainId === "ttest.assumptions.shapiro.p" &&
-                          activeExplainLabel === "Shapiro-Wilk p-value (Pooled Residuals)"
+                          activeExplainLabel === pooledLabel
                             ? "true"
                             : undefined
                         }
@@ -509,16 +449,12 @@ export function ResultsPane() {
                     </tr>
                     {assumptions.shapiro_wilk.groups.map((grp) => {
                       const groupDisplay = formatGroupDisplay(grp.group, grpCol);
-                      const grpLabel = `Shapiro-Wilk p-value (${groupDisplay})`;
-                      const mappedLabel = lookupValueLabel(
-                        grp.group,
-                        grpCol?.value_labels,
-                        grpCol?.kind === "numeric",
-                      );
+                      const grpLabel = t("ind.shapiroP", { scope: groupDisplay });
+                      const mappedLabel = lookupValueLabel(grp.group, grpCol?.value_labels, grpCol?.kind === "numeric");
                       return (
                         <tr key={grp.group}>
                           <td title={mappedLabel ? `${grp.group}: ${mappedLabel}` : undefined}>
-                            Group: {groupDisplay}
+                            {t("ind.groupPrefix")} {groupDisplay}
                           </td>
                           <td>{grp.n}</td>
                           <td>{formatNum(grp.statistic, 3)}</td>
@@ -526,7 +462,7 @@ export function ResultsPane() {
                             data-explain-id="ttest.assumptions.shapiro.p"
                             data-explain-kind="table_cell"
                             data-explain-label={grpLabel}
-                            data-explain-parent="Normality Test Table"
+                            data-explain-parent={shapiroParent}
                             data-explain-value={String(grp.p_value)}
                             data-explain-active={
                               activeExplainId === "ttest.assumptions.shapiro.p" &&
@@ -544,24 +480,20 @@ export function ResultsPane() {
                 </table>
               </div>
               <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-                Note. A low p-value (&lt; .05) suggests a deviation from normality.
+                {t("ws.shapiroLowNote")}
               </p>
             </div>
           )}
         </section>
       )}
 
-      {/* Group Descriptives Table (direct on document sheet) */}
-      <section
-        style={{ borderColor: "var(--divider-workspace)" }}
-        className="space-y-3 border-t pt-6"
-      >
-        <h3 className="text-sm font-semibold">Group Descriptives</h3>
+      <section style={{ borderColor: "var(--divider-workspace)" }} className="space-y-3 border-t pt-6">
+        <h3 className="text-sm font-semibold">{t("ws.groupDescriptives")}</h3>
         <div className="overflow-x-auto">
           <table className="apa-table">
             <thead>
               <tr>
-                <th>Group</th>
+                <th>{t("ind.groupCol")}</th>
                 <th>N</th>
                 <th>Mean</th>
                 <th>Median</th>
@@ -571,11 +503,7 @@ export function ResultsPane() {
             </thead>
             <tbody>
               {descriptives.map((desc) => {
-                const mappedLabel = lookupValueLabel(
-                  desc.name,
-                  grpCol?.value_labels,
-                  grpCol?.kind === "numeric",
-                );
+                const mappedLabel = lookupValueLabel(desc.name, grpCol?.value_labels, grpCol?.kind === "numeric");
                 return (
                   <tr key={desc.name}>
                     <td title={mappedLabel ? `${desc.name}: ${mappedLabel}` : undefined}>
@@ -594,7 +522,6 @@ export function ResultsPane() {
         </div>
       </section>
 
-      {/* Interactive SVG Boxplot (direct on document sheet) */}
       {options.boxplot && boxplot_groups && boxplot_groups.length > 0 && (
         <BoxplotSVG
           groups={boxplot_groups}

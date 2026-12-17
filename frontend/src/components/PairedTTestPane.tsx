@@ -1,14 +1,21 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
+import { useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import { formatVariableDisplay } from "../types/api";
-import { AnalysisErrorAlert, AnalysisNotes, SyntaxPreviewButton } from "./AnalysisChrome";
+import {
+  AnalysisEmptyState,
+  AnalysisErrorAlert,
+  AnalysisHeader,
+  AnalysisNotes,
+} from "./AnalysisChrome";
 import { BoxplotSVG } from "./BoxplotSVG";
 import { formatNum, formatPValue } from "./ResultsPane";
 import { SyntaxDrawer } from "./SyntaxDrawer";
 
 export function PairedTTestPane() {
+  const { t } = useT();
   const result = useWorkspaceStore((s) => s.pairedResult);
   const columns = useWorkspaceStore((s) => s.columns);
   const isRunning = useWorkspaceStore((s) => s.isPairedRunning);
@@ -17,38 +24,17 @@ export function PairedTTestPane() {
   const [isSyntaxOpen, setIsSyntaxOpen] = useState(false);
 
   const isActive = (id: string, label?: string): "true" | undefined =>
-    activeTarget?.id === id && (label === undefined || activeTarget.label === label)
-      ? "true"
-      : undefined;
+    activeTarget?.id === id && (label === undefined || activeTarget.label === label) ? "true" : undefined;
+
+  const sectionLabel = t("pair.resSection");
 
   if (error) {
-    return (
-      <AnalysisErrorAlert
-        section="Paired Samples T-Test Results"
-        title="Unable to run paired t-test"
-        message={error}
-      />
-    );
+    return <AnalysisErrorAlert section={sectionLabel} title={t("pair.errTitle")} message={error} />;
   }
 
   if (!result) {
     return (
-      <section
-        data-explain-section="Paired Samples T-Test Results"
-        className="py-12 text-center"
-      >
-        <p
-          style={{ color: "var(--accent)" }}
-          className="mb-2 text-[11px] font-semibold tracking-wider uppercase"
-        >
-          Results Document
-        </p>
-        <p style={{ color: "var(--ink-muted)" }} className="text-sm">
-          {isRunning
-            ? "Running paired t-test..."
-            : "Select two numeric measurements taken on the same rows."}
-        </p>
-      </section>
+      <AnalysisEmptyState section={sectionLabel} message={isRunning ? t("pair.running") : t("pair.empty")} />
     );
   }
 
@@ -58,26 +44,19 @@ export function PairedTTestPane() {
   const shapiro = assumptions.shapiro_wilk;
   const showNormalityAlert = diagnostics.normality_violated === true;
   const hasEffectSize = ttest_rows.some((row) => row.cohens_d !== null);
+  const tableParent = t("pair.tableParent");
+  const descParent = t("pair.descParent");
+  const assumpParent = t("pair.assumpParent");
+  const shapiroLabel = t("pair.shapiroLabel");
 
   return (
-    <article
-      data-testid="paired-results"
-      data-explain-section="Paired Samples T-Test Results"
-      className="space-y-8"
-    >
-      <header
-        style={{ borderColor: "var(--divider-workspace)" }}
-        className="flex flex-wrap items-baseline justify-between gap-3 border-b pb-4"
-      >
-        <div>
-          <p
-            style={{ color: "var(--accent)" }}
-            className="mb-1 text-[11px] font-semibold tracking-wider uppercase"
-          >
-            Results
-          </p>
-          <h2 className="text-lg font-semibold tracking-tight">Paired Samples T-Test</h2>
-          <p style={{ color: "var(--ink-muted)" }} className="mt-0.5 text-xs">
+    <article data-testid="paired-results" data-explain-section={sectionLabel} className="space-y-8">
+      <AnalysisHeader
+        title={t("pair.title")}
+        syntaxOpen={isSyntaxOpen}
+        onToggleSyntax={() => setIsSyntaxOpen((prev) => !prev)}
+        subtitle={
+          <>
             <span style={{ color: "var(--ink-primary)" }} className="font-medium">
               {firstDisplay}
             </span>{" "}
@@ -85,63 +64,48 @@ export function PairedTTestPane() {
             <span style={{ color: "var(--ink-primary)" }} className="font-medium">
               {secondDisplay}
             </span>{" "}
-            · {analysis.n_used} of {analysis.n_total} rows used
-            {analysis.n_missing > 0 ? ` (${analysis.n_missing} missing)` : ""}
-          </p>
-        </div>
-
-        <SyntaxPreviewButton
-          isOpen={isSyntaxOpen}
-          onToggle={() => setIsSyntaxOpen((prev) => !prev)}
-        />
-      </header>
+            · {t("ws.rowsUsed", { used: analysis.n_used, total: analysis.n_total })}
+            {analysis.n_missing > 0 ? t("ws.missingParen", { count: analysis.n_missing }) : ""}
+          </>
+        }
+      />
 
       {isSyntaxOpen && <SyntaxDrawer code={result.python_syntax} />}
 
       {showNormalityAlert && (
         <div
           role="status"
-          style={{
-            backgroundColor: "var(--warn-bg)",
-            borderColor: "var(--warn-border)",
-            color: "var(--warn-ink)",
-          }}
+          style={{ backgroundColor: "var(--warn-bg)", borderColor: "var(--warn-border)", color: "var(--warn-ink)" }}
           className="flex items-start gap-2 rounded-lg border px-3 py-2 text-xs"
         >
-          <AlertTriangle
-            style={{ color: "var(--warn-border)" }}
-            className="mt-0.5 h-4 w-4 shrink-0"
-          />
-          <p>
-            The paired differences depart from a bell shape, so the test is a rough guide,
-            especially with few pairs.
-          </p>
+          <AlertTriangle style={{ color: "var(--warn-border)" }} className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>{t("pair.warn")}</p>
         </div>
       )}
 
       <section className="space-y-3">
-        <h3 className="text-sm font-semibold">Paired Samples T-Test</h3>
+        <h3 className="text-sm font-semibold">{t("pair.title")}</h3>
         <div className="overflow-x-auto">
           <table className="apa-table" data-testid="paired-table">
             <thead>
               <tr>
-                <th>Test</th>
+                <th>{t("ws.test")}</th>
                 <th>t</th>
                 <th>df</th>
                 <th>p</th>
-                <th>Mean difference</th>
+                <th>{t("aov.meanDiff")}</th>
                 <th>95% CI</th>
                 {hasEffectSize && <th>Cohen's d_z</th>}
               </tr>
             </thead>
             <tbody>
               {ttest_rows.map((row) => {
-                const tLabel = `${row.test_name} paired t statistic`;
-                const pLabel = `${row.test_name} paired t p`;
-                const dfLabel = `${row.test_name} paired degrees of freedom`;
-                const diffLabel = `${row.test_name} mean paired difference`;
-                const ciLabel = `${row.test_name} paired confidence interval`;
-                const dLabel = `${row.test_name} Cohen's d_z`;
+                const tLabel = t("pair.tLabel", { name: row.test_name });
+                const pLabel = t("pair.pLabel", { name: row.test_name });
+                const dfLabel = t("pair.dfLabel", { name: row.test_name });
+                const diffLabel = t("pair.diffLabel", { name: row.test_name });
+                const ciLabel = t("pair.ciLabel", { name: row.test_name });
+                const dLabel = t("pair.dLabel", { name: row.test_name });
                 return (
                   <tr key={row.test_key}>
                     <td>{row.test_name}</td>
@@ -149,7 +113,7 @@ export function PairedTTestPane() {
                       data-explain-id="paired.results.student.t"
                       data-explain-kind="table_cell"
                       data-explain-label={tLabel}
-                      data-explain-parent="Paired T-Test Table"
+                      data-explain-parent={tableParent}
                       data-explain-value={String(row.statistic)}
                       data-explain-active={isActive("paired.results.student.t", tLabel)}
                     >
@@ -159,7 +123,7 @@ export function PairedTTestPane() {
                       data-explain-id="paired.results.student.df"
                       data-explain-kind="table_cell"
                       data-explain-label={dfLabel}
-                      data-explain-parent="Paired T-Test Table"
+                      data-explain-parent={tableParent}
                       data-explain-value={String(row.df)}
                       data-explain-active={isActive("paired.results.student.df", dfLabel)}
                     >
@@ -169,7 +133,7 @@ export function PairedTTestPane() {
                       data-explain-id="paired.results.student.p"
                       data-explain-kind="table_cell"
                       data-explain-label={pLabel}
-                      data-explain-parent="Paired T-Test Table"
+                      data-explain-parent={tableParent}
                       data-explain-value={String(row.p_value)}
                       data-explain-active={isActive("paired.results.student.p", pLabel)}
                       style={row.p_value < 0.05 ? { color: "var(--ok-ink)" } : undefined}
@@ -181,7 +145,7 @@ export function PairedTTestPane() {
                       data-explain-id="paired.results.mean_diff"
                       data-explain-kind="table_cell"
                       data-explain-label={diffLabel}
-                      data-explain-parent="Paired T-Test Table"
+                      data-explain-parent={tableParent}
                       data-explain-value={String(row.mean_diff)}
                       data-explain-active={isActive("paired.results.mean_diff", diffLabel)}
                     >
@@ -191,7 +155,7 @@ export function PairedTTestPane() {
                       data-explain-id="paired.results.ci"
                       data-explain-kind="table_cell"
                       data-explain-label={ciLabel}
-                      data-explain-parent="Paired T-Test Table"
+                      data-explain-parent={tableParent}
                       data-explain-value={`[${formatNum(row.ci_low, 2)}, ${formatNum(row.ci_high, 2)}]`}
                       data-explain-active={isActive("paired.results.ci", ciLabel)}
                     >
@@ -202,14 +166,9 @@ export function PairedTTestPane() {
                         data-explain-id="paired.results.cohens_d"
                         data-explain-kind="table_cell"
                         data-explain-label={dLabel}
-                        data-explain-parent="Paired T-Test Table"
-                        data-explain-value={
-                          row.cohens_d !== null ? String(row.cohens_d) : undefined
-                        }
-                        data-explain-active={isActive(
-                          "paired.results.cohens_d",
-                          dLabel,
-                        )}
+                        data-explain-parent={tableParent}
+                        data-explain-value={row.cohens_d !== null ? String(row.cohens_d) : undefined}
+                        data-explain-active={isActive("paired.results.cohens_d", dLabel)}
                       >
                         {row.cohens_d === null ? "—" : formatNum(row.cohens_d, 3)}
                       </td>
@@ -221,20 +180,18 @@ export function PairedTTestPane() {
           </table>
         </div>
         <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-          Note. Differences are computed as {firstDisplay} minus {secondDisplay} within each row.
-          Cohen's d_z expresses the mean difference in standard deviation units of the
-          differences.
+          {t("pair.note", { first: firstDisplay, second: secondDisplay })}
         </p>
       </section>
 
       {analysis.options.descriptives && descriptives.length > 0 && (
         <section className="space-y-3">
-          <h3 className="text-sm font-semibold">Descriptives</h3>
+          <h3 className="text-sm font-semibold">{t("ws.descriptives")}</h3>
           <div className="overflow-x-auto">
             <table className="apa-table" data-testid="paired-descriptives-table">
               <thead>
                 <tr>
-                  <th>Measurement</th>
+                  <th>{t("pair.measurement")}</th>
                   <th>N</th>
                   <th>Mean</th>
                   <th>SD</th>
@@ -245,12 +202,10 @@ export function PairedTTestPane() {
               <tbody>
                 {descriptives.map((desc) => {
                   const display =
-                    desc.name === "Difference"
-                      ? "Difference"
-                      : formatVariableDisplay(desc.name, columns);
-                  const nLabel = `N of ${display}`;
-                  const meanLabel = `Mean of ${display}`;
-                  const sdLabel = `SD of ${display}`;
+                    desc.name === "Difference" ? t("pair.difference") : formatVariableDisplay(desc.name, columns);
+                  const nLabel = t("ws.statOf", { title: "N", scope: display });
+                  const meanLabel = t("ws.statOf", { title: "Mean", scope: display });
+                  const sdLabel = t("ws.statOf", { title: "SD", scope: display });
                   return (
                     <tr key={desc.name}>
                       <td>{display}</td>
@@ -258,7 +213,7 @@ export function PairedTTestPane() {
                         data-explain-id="paired.descriptives.n"
                         data-explain-kind="table_cell"
                         data-explain-label={nLabel}
-                        data-explain-parent="Paired Descriptives Table"
+                        data-explain-parent={descParent}
                         data-explain-value={String(desc.n)}
                         data-explain-active={isActive("paired.descriptives.n", nLabel)}
                       >
@@ -268,7 +223,7 @@ export function PairedTTestPane() {
                         data-explain-id="paired.descriptives.mean"
                         data-explain-kind="table_cell"
                         data-explain-label={meanLabel}
-                        data-explain-parent="Paired Descriptives Table"
+                        data-explain-parent={descParent}
                         data-explain-value={String(desc.mean)}
                         data-explain-active={isActive("paired.descriptives.mean", meanLabel)}
                       >
@@ -278,7 +233,7 @@ export function PairedTTestPane() {
                         data-explain-id="paired.descriptives.sd"
                         data-explain-kind="table_cell"
                         data-explain-label={sdLabel}
-                        data-explain-parent="Paired Descriptives Table"
+                        data-explain-parent={descParent}
                         data-explain-value={String(desc.sd)}
                         data-explain-active={isActive("paired.descriptives.sd", sdLabel)}
                       >
@@ -296,46 +251,35 @@ export function PairedTTestPane() {
       )}
 
       {shapiro && (
-        <section
-          style={{ borderColor: "var(--divider-workspace)" }}
-          className="space-y-3 border-t pt-6"
-        >
+        <section style={{ borderColor: "var(--divider-workspace)" }} className="space-y-3 border-t pt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Assumption Checks</h3>
+            <h3 className="text-sm font-semibold">{t("ws.assumptions")}</h3>
             {diagnostics.normality_violated === true ? (
               <span
-                style={{
-                  backgroundColor: "var(--warn-bg)",
-                  borderColor: "var(--warn-border)",
-                  color: "var(--warn-ink)",
-                }}
+                style={{ backgroundColor: "var(--warn-bg)", borderColor: "var(--warn-border)", color: "var(--warn-ink)" }}
                 className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
               >
                 <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3 w-3" />
-                Differences not normal
+                {t("pair.diffBad")}
               </span>
             ) : diagnostics.normality_violated === false ? (
               <span
-                style={{
-                  backgroundColor: "var(--ok-bg)",
-                  borderColor: "var(--ok-border)",
-                  color: "var(--ok-ink)",
-                }}
+                style={{ backgroundColor: "var(--ok-bg)", borderColor: "var(--ok-border)", color: "var(--ok-ink)" }}
                 className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
               >
                 <CheckCircle2 style={{ color: "var(--ok-border)" }} className="h-3 w-3" />
-                Differences look normal (p ≥ .05)
+                {t("pair.diffOk")}
               </span>
             ) : null}
           </div>
 
           <div className="space-y-2">
-            <h4 className="text-xs font-semibold">Normality of Differences (Shapiro-Wilk)</h4>
+            <h4 className="text-xs font-semibold">{t("pair.shapiroTitle")}</h4>
             <div className="overflow-x-auto">
               <table className="apa-table" data-testid="paired-shapiro-table">
                 <thead>
                   <tr>
-                    <th>Source</th>
+                    <th>{t("ws.source")}</th>
                     <th>N</th>
                     <th>W</th>
                     <th>p</th>
@@ -343,22 +287,17 @@ export function PairedTTestPane() {
                 </thead>
                 <tbody>
                   <tr>
-                    <td>Difference</td>
+                    <td>{t("pair.difference")}</td>
                     <td>{analysis.n_used}</td>
                     <td>{formatNum(shapiro.residuals_statistic, 3)}</td>
                     <td
                       data-explain-id="paired.assumptions.shapiro"
                       data-explain-kind="table_cell"
-                      data-explain-label="Shapiro-Wilk difference normality"
-                      data-explain-parent="Paired Assumption Checks"
+                      data-explain-label={shapiroLabel}
+                      data-explain-parent={assumpParent}
                       data-explain-value={String(shapiro.residuals_p_value)}
-                      data-explain-active={isActive(
-                        "paired.assumptions.shapiro",
-                        "Shapiro-Wilk difference normality",
-                      )}
-                      style={
-                        shapiro.residuals_violated ? { color: "var(--warn-ink)" } : undefined
-                      }
+                      data-explain-active={isActive("paired.assumptions.shapiro", shapiroLabel)}
+                      style={shapiro.residuals_violated ? { color: "var(--warn-ink)" } : undefined}
                       className={shapiro.residuals_violated ? "font-semibold" : undefined}
                     >
                       {formatPValue(shapiro.residuals_p_value)}
@@ -368,8 +307,7 @@ export function PairedTTestPane() {
               </table>
             </div>
             <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-              Note. The paired t-test assumes the within-row differences are approximately
-              normal. With many pairs the test is fairly robust to mild departures.
+              {t("pair.shapiroNote")}
             </p>
           </div>
         </section>
@@ -380,12 +318,7 @@ export function PairedTTestPane() {
       {analysis.options.boxplot && result.boxplot_groups && result.boxplot_groups.length > 0 && (
         <BoxplotSVG
           groups={result.boxplot_groups}
-          descriptives={[
-            {
-              name: "Difference",
-              sd: result.difference_sd,
-            },
-          ]}
+          descriptives={[{ name: "Difference", sd: result.difference_sd }]}
           dependentVar="Difference"
           groupingVar={null}
           varianceViolated={false}

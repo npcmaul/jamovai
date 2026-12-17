@@ -1,11 +1,13 @@
 import { Maximize2, Minimize2, Upload } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import { getMeasureBadge } from "../types/api";
 import { EditableSpreadsheetGrid } from "./EditableSpreadsheetGrid";
 import { VariableEditor } from "./VariableEditor";
 
 export function DatasetPanel() {
+  const { t } = useT();
   const datasets = useWorkspaceStore((s) => s.datasets);
   const activeDatasetId = useWorkspaceStore((s) => s.activeDatasetId);
   const columns = useWorkspaceStore((s) => s.columns);
@@ -49,7 +51,7 @@ export function DatasetPanel() {
 
   return (
     <section
-      data-explain-section="Dataset Panel"
+      data-explain-section={t("data.section")}
       data-card-accent="indigo"
       style={{
         backgroundColor: "var(--bg-control-card)",
@@ -71,10 +73,10 @@ export function DatasetPanel() {
             style={{ color: "var(--accent-indigo)" }}
             className="text-xs font-semibold tracking-wide uppercase"
           >
-            Dataset
+            {t("data.title")}
           </h2>
           <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-            Editable local sheet - raw rows stay on this machine
+            {t("data.subtitle")}
           </p>
         </div>
 
@@ -84,7 +86,7 @@ export function DatasetPanel() {
               type="button"
               data-testid="toggle-sheet-expand"
               onClick={() => setExpanded((prev) => !prev)}
-              aria-label={expanded ? "Compact spreadsheet view" : "Expand spreadsheet view"}
+              aria-label={expanded ? t("data.compactSheet") : t("data.expandSheet")}
               style={{
                 backgroundColor: "var(--bg-subtle)",
                 borderColor: "var(--border-hairline)",
@@ -105,7 +107,7 @@ export function DatasetPanel() {
             accept=".csv,text/csv"
             onChange={handleFileChange}
             className="hidden"
-            aria-label="Upload CSV file"
+            aria-label={t("data.uploadAria")}
           />
           <button
             type="button"
@@ -119,7 +121,7 @@ export function DatasetPanel() {
             className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition hover:opacity-85 disabled:opacity-50"
           >
             <Upload style={{ color: "var(--ink-muted)" }} className="h-3.5 w-3.5" />
-            <span>Upload CSV</span>
+            <span>{t("data.upload")}</span>
           </button>
         </div>
       </div>
@@ -131,7 +133,7 @@ export function DatasetPanel() {
             style={{ color: "var(--ink-secondary)" }}
             className="mb-1 block text-xs font-medium"
           >
-            Active Dataset
+            {t("data.activeLabel")}
           </label>
           <select
             id="dataset-select"
@@ -145,10 +147,10 @@ export function DatasetPanel() {
             }}
             className="w-full rounded-xl border px-2.5 py-1.5 text-xs focus:outline-none"
           >
-            <option value="">No dataset (empty workspace)</option>
+            <option value="">{t("data.noneOption")}</option>
             {datasets.map((ds) => (
               <option key={ds.id} value={ds.id}>
-                {ds.name} ({ds.row_count} rows)
+                {ds.name} ({ds.row_count} {t("topbar.rows")})
               </option>
             ))}
           </select>
@@ -178,7 +180,7 @@ export function DatasetPanel() {
                   key={col.name}
                   type="button"
                   data-testid={`variable-chip-${col.name}`}
-                  title={col.label ?? `Edit ${col.name}`}
+                  title={col.label ?? t("data.editChip", { name: col.name })}
                   onClick={(event) => {
                     if (!event.ctrlKey && !event.metaKey) {
                       openVariableEditor(col.name);

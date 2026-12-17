@@ -1,30 +1,35 @@
-interface OptionSpec<K extends string> {
+import { type TranslationKey, useT } from "../i18n";
+
+export interface OptionSpec<K extends string> {
   key: K;
-  label: string;
-  hint: string;
+  labelKey: TranslationKey;
+  hintKey: TranslationKey;
   explainId?: string;
-  explainLabel?: string;
+  explainLabelKey?: TranslationKey;
 }
 
 interface OptionCheckboxGroupProps<K extends string> {
-  title: string;
-  items: OptionSpec<K>[];
+  titleKey: TranslationKey;
+  items: readonly OptionSpec<K>[];
   values: Record<K, boolean>;
   onToggle: (key: K) => void;
   accentVar: "var(--accent-indigo)" | "var(--accent)";
-  explainParent: string;
+  explainParentKey: TranslationKey;
   activeExplainId: string | null;
 }
 
 export function OptionCheckboxGroup<K extends string>({
-  title,
+  titleKey,
   items,
   values,
   onToggle,
   accentVar,
-  explainParent,
+  explainParentKey,
   activeExplainId,
 }: OptionCheckboxGroupProps<K>) {
+  const { t } = useT();
+  const explainParent = t(explainParentKey);
+
   return (
     <fieldset
       style={{
@@ -38,7 +43,7 @@ export function OptionCheckboxGroup<K extends string>({
         style={{ color: accentVar }}
         className="px-1 text-[11px] font-semibold tracking-wide uppercase"
       >
-        {title}
+        {t(titleKey)}
       </legend>
       <div className="space-y-1">
         {items.map((item) => (
@@ -46,7 +51,7 @@ export function OptionCheckboxGroup<K extends string>({
             key={item.key}
             data-explain-id={item.explainId}
             data-explain-kind={item.explainId ? "option_control" : undefined}
-            data-explain-label={item.explainId ? (item.explainLabel ?? item.label) : undefined}
+            data-explain-label={item.explainId ? t(item.explainLabelKey ?? item.labelKey) : undefined}
             data-explain-parent={item.explainId ? explainParent : undefined}
             data-explain-value={item.explainId ? String(values[item.key]) : undefined}
             data-explain-active={
@@ -63,10 +68,10 @@ export function OptionCheckboxGroup<K extends string>({
             />
             <span className="leading-tight">
               <span style={{ color: "var(--ink-primary)" }} className="block text-xs font-medium">
-                {item.label}
+                {t(item.labelKey)}
               </span>
               <span style={{ color: "var(--ink-muted)" }} className="block text-[11px]">
-                {item.hint}
+                {t(item.hintKey)}
               </span>
             </span>
           </label>

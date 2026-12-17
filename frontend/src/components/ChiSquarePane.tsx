@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import {
@@ -8,20 +9,17 @@ import {
   type ChiSquareOptions,
   type ContingencyCell,
 } from "../types/api";
-import { AnalysisErrorAlert, AnalysisNotes, SyntaxPreviewButton } from "./AnalysisChrome";
+import {
+  AnalysisEmptyState,
+  AnalysisErrorAlert,
+  AnalysisHeader,
+  AnalysisNotes,
+} from "./AnalysisChrome";
 import { ChiSquareBarSVG } from "./ChiSquareBarSVG";
 import { formatPValue } from "./ResultsPane";
 import { SyntaxDrawer } from "./SyntaxDrawer";
 
 type CellMetric = "observed" | "expected" | "row_percent" | "col_percent" | "total_percent";
-
-const METRIC_LABELS: Record<CellMetric, string> = {
-  observed: "Observed",
-  expected: "Expected",
-  row_percent: "% within row",
-  col_percent: "% within column",
-  total_percent: "% within total",
-};
 
 function cellText(cell: ContingencyCell, metric: CellMetric): string {
   if (metric === "observed") return String(cell.observed);
@@ -50,6 +48,7 @@ function activeMetrics(options: ChiSquareOptions): CellMetric[] {
 }
 
 export function ChiSquarePane() {
+  const { t } = useT();
   const result = useWorkspaceStore((s) => s.chiSquareResult);
   const columns = useWorkspaceStore((s) => s.columns);
   const datasets = useWorkspaceStore((s) => s.datasets);
@@ -60,6 +59,10 @@ export function ChiSquarePane() {
   const activeTarget = useExplainStore((s) => s.activeTarget);
   const [isSyntaxOpen, setIsSyntaxOpen] = useState(false);
 
+  const tableParent = t("chi.tableTitle");
+  const testsParent = t("chi.testsTableParent");
+  const nominalParent = t("chi.nominalTableParent");
+
   const ex = (
     id: string, label: string, parent: string, value?: string | number | null, pair?: readonly [string, string],
   ) => ({
@@ -69,39 +72,34 @@ export function ChiSquarePane() {
     "data-explain-active": activeTarget?.id === id && activeTarget?.label === label ? "true" : undefined,
   });
   const totalEx = (label: string, count: number, val = count) =>
-    ex("chi_square.results.total", label, "Contingency Table", count >= 2 ? val : undefined);
+    ex("chi_square.results.total", label, tableParent, count >= 2 ? val : undefined);
 
   const candidates = columns.filter(
     (col) => col.unique_count >= 2 && col.unique_count <= MAX_CONTINGENCY_LEVELS,
   );
   const hasCourseOutcomes = datasets.some((d) => d.id === "course_outcomes");
+  const sectionLabel = t("chi.resSection");
 
   if (error) {
-    return (
-      <AnalysisErrorAlert
-        section="Contingency Tables Results"
-        title="Unable to compute contingency table"
-        message={error}
-      />
-    );
+    return <AnalysisErrorAlert section={sectionLabel} title={t("chi.errTitle")} message={error} />;
   }
 
   if (!isLoadingDataset && candidates.length < 2) {
     return (
       <section
         data-testid="chi-square-insufficient-vars"
-        data-explain-section="Contingency Tables Results"
+        data-explain-section={sectionLabel}
         style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--bg-subtle)", color: "var(--ink-primary)" }}
         className="space-y-3 rounded-lg border px-6 py-8 text-center"
       >
         <p style={{ color: "var(--accent)" }} className="text-[11px] font-semibold uppercase tracking-wider">
-          Contingency Tables
+          {t("chi.title")}
         </p>
-        <h2 className="text-base font-semibold">At least 2 categorical variables required</h2>
+        <h2 className="text-base font-semibold">{t("chi.needTitle")}</h2>
         <p style={{ color: "var(--ink-muted)" }} className="mx-auto max-w-md text-xs">
-          The active dataset has {candidates.length} categorical{" "}
-          {candidates.length === 1 ? "variable" : "variables"} with 2–{MAX_CONTINGENCY_LEVELS} levels.
-          Select or upload a dataset with two categorical columns to run a chi-square test.
+          {candidates.length === 1
+            ? t("chi.needBodyOne", { count: 1, max: MAX_CONTINGENCY_LEVELS })
+            : t("chi.needBodyMany", { count: candidates.length, max: MAX_CONTINGENCY_LEVELS })}
         </p>
         {hasCourseOutcomes && (
           <button
@@ -113,7 +111,7 @@ export function ChiSquarePane() {
             style={{ backgroundColor: "var(--btn-primary-bg)", color: "var(--btn-primary-fg)" }}
             className="inline-flex items-center rounded-lg px-4 py-2 text-xs font-semibold transition hover:opacity-90"
           >
-            Load Course Outcomes (3 categorical vars)
+            {t("chi.loadCourseOutcomes")}
           </button>
         )}
       </section>
@@ -122,18 +120,20 @@ export function ChiSquarePane() {
 
   if (!result) {
     return (
-      <section data-explain-section="Contingency Tables Results" className="py-12 text-center">
-        <p style={{ color: "var(--accent)" }} className="mb-2 text-[11px] font-semibold uppercase tracking-wider">
-          Results Document
-        </p>
-        <p style={{ color: "var(--ink-muted)" }} className="text-sm">
-          {isRunning || isLoadingDataset
-            ? "Computing contingency table..."
-            : "Select a row and a column variable to compute a contingency table."}
-        </p>
-      </section>
+      <AnalysisEmptyState
+        section={sectionLabel}
+        message={isRunning || isLoadingDataset ? t("chi.running") : t("chi.empty")}
+      />
     );
   }
+
+  const metricLabels: Record<CellMetric, string> = {
+    observed: t("chi.observed"),
+    expected: t("chi.expectedCell"),
+    row_percent: t("chi.rowPct"),
+    col_percent: t("chi.colPct"),
+    total_percent: t("chi.totalPct"),
+  };
 
   const { analysis, contingency_table: table, tests, nominal, diagnostics, notes } = result;
   const opts = analysis.options;
@@ -148,41 +148,45 @@ export function ChiSquarePane() {
     ? [
         { key: "phi", label: "Phi", value: nominal.phi },
         { key: "cramers_v", label: "Cramér's V", value: nominal.cramers_v },
-        { key: "contingency_coefficient", label: "Contingency coefficient", value: nominal.contingency_coefficient },
+        { key: "contingency_coefficient", label: t("chi.contCoef"), value: nominal.contingency_coefficient },
       ].filter((row) => row.value !== null)
     : [];
   const hasTestNotes = tests.some((row) => row.note !== null);
 
   return (
-    <article data-testid="chi-square-results" data-explain-section="Contingency Tables Results" className="space-y-8">
-      <header style={{ borderColor: "var(--divider-workspace)" }} className="flex flex-wrap items-baseline justify-between gap-3 border-b pb-4">
-        <div>
-          <p style={{ color: "var(--accent)" }} className="mb-1 text-[11px] font-semibold uppercase tracking-wider">
-            Results
-          </p>
-          <h2 className="text-lg font-semibold tracking-tight">Contingency Tables</h2>
-          <p style={{ color: "var(--ink-muted)" }} className="mt-0.5 text-xs">
-            {rowLabel} x {colLabel} · {diagnostics.n_rows} x {diagnostics.n_cols} table · N = {analysis.n_used}
-            {analysis.n_missing > 0 ? ` (${analysis.n_missing} missing)` : ""}
-          </p>
-        </div>
-        <SyntaxPreviewButton isOpen={isSyntaxOpen} onToggle={() => setIsSyntaxOpen((open) => !open)} />
-      </header>
+    <article data-testid="chi-square-results" data-explain-section={sectionLabel} className="space-y-8">
+      <AnalysisHeader
+        title={t("chi.title")}
+        syntaxOpen={isSyntaxOpen}
+        onToggleSyntax={() => setIsSyntaxOpen((open) => !open)}
+        subtitle={
+          <>
+            {t("chi.subtitle", {
+              row: rowLabel,
+              col: colLabel,
+              nRows: diagnostics.n_rows,
+              nCols: diagnostics.n_cols,
+              n: analysis.n_used,
+            })}
+            {analysis.n_missing > 0 ? t("ws.missingParen", { count: analysis.n_missing }) : ""}
+          </>
+        }
+      />
 
       {isSyntaxOpen && <SyntaxDrawer code={result.python_syntax} />}
 
       <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Contingency Table</h3>
+        <h3 className="text-sm font-semibold">{tableParent}</h3>
         <div className="overflow-x-auto">
           <table className="apa-table" data-testid="chi-square-contingency-table">
             <thead>
               <tr>
                 <th>{rowLabel}</th>
-                <th>Metric</th>
+                <th>{t("ws.metric")}</th>
                 {colLabels.map((label) => (
                   <th key={label}>{label}</th>
                 ))}
-                <th>Total</th>
+                <th>{t("chi.total")}</th>
               </tr>
             </thead>
             <tbody>
@@ -200,18 +204,31 @@ export function ChiSquarePane() {
                       </th>
                     )}
                     <td className="text-left text-xs whitespace-nowrap" style={{ color: "var(--ink-secondary)" }}>
-                      {METRIC_LABELS[metric]}
+                      {metricLabels[metric]}
                     </td>
                     {row.cells.map((cell, colIdx) => (
                       <td
                         key={`${row.row_level}-${colIdx}-${metric}`}
                         className={metric === "observed" ? "font-medium" : undefined}
-                        {...ex(`chi_square.results.${metric}`, `${METRIC_LABELS[metric]} for ${rowLabels[rowIdx]} and ${colLabels[colIdx]}`, "Contingency Table", cellExplainValue(cell, metric), [row.row_level, cell.col_level])}
+                        {...ex(
+                          `chi_square.results.${metric}`,
+                          t("chi.forCell", { metric: metricLabels[metric], row: rowLabels[rowIdx]!, col: colLabels[colIdx]! }),
+                          tableParent,
+                          cellExplainValue(cell, metric),
+                          [row.row_level, cell.col_level],
+                        )}
                       >
                         {cellText(cell, metric)}
                       </td>
                     ))}
-                    <td style={{ color: "var(--ink-secondary)" }} {...(metric === "observed" ? totalEx(`Row total for ${rowLabels[rowIdx]}`, row.total) : metric === "total_percent" ? totalEx(`Row total % for ${rowLabels[rowIdx]}`, row.total, row.total_percent) : {})}>
+                    <td
+                      style={{ color: "var(--ink-secondary)" }}
+                      {...(metric === "observed"
+                        ? totalEx(t("chi.rowTotal", { row: rowLabels[rowIdx]! }), row.total)
+                        : metric === "total_percent"
+                          ? totalEx(t("chi.rowTotalPct", { row: rowLabels[rowIdx]! }), row.total, row.total_percent)
+                          : {})}
+                    >
                       {metric === "observed" ? row.total : metric === "total_percent" ? `${row.total_percent.toFixed(1)}%` : ""}
                     </td>
                   </tr>
@@ -221,15 +238,15 @@ export function ChiSquarePane() {
             <tfoot>
               <tr>
                 <th scope="row" className="text-left">
-                  Total
+                  {t("chi.total")}
                 </th>
                 <th />
                 {table.col_totals.map((count, idx) => (
-                  <td key={table.col_levels[idx]} className="font-medium" {...totalEx(`Column total for ${colLabels[idx]}`, count)}>
+                  <td key={table.col_levels[idx]} className="font-medium" {...totalEx(t("chi.colTotal", { col: colLabels[idx]! }), count)}>
                     {count}
                   </td>
                 ))}
-                <td className="font-semibold" {...totalEx("Grand total", table.grand_total)}>
+                <td className="font-semibold" {...totalEx(t("chi.grandTotal"), table.grand_total)}>
                   {table.grand_total}
                 </td>
               </tr>
@@ -240,29 +257,42 @@ export function ChiSquarePane() {
 
       {tests.length > 0 && (
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">χ² Tests</h3>
+          <h3 className="text-sm font-semibold">{t("chi.testsTitle")}</h3>
           <div className="overflow-x-auto">
             <table className="apa-table" data-testid="chi-square-tests-table">
               <thead>
                 <tr>
-                  <th>Test</th>
-                  <th>Value</th>
+                  <th>{t("ws.test")}</th>
+                  <th>{t("ws.value")}</th>
                   <th>df</th>
                   <th>p</th>
-                  {hasTestNotes && <th>Note</th>}
+                  {hasTestNotes && <th>{t("ws.noteCol")}</th>}
                 </tr>
               </thead>
               <tbody>
                 {tests.map((row) => (
                   <tr key={row.test_key}>
-                    <td className="text-left" {...ex(`chi_square.tests.${row.test_key}`, row.test_name, "Chi-Square Tests Table")}>{row.test_name}</td>
-                    <td {...ex(`chi_square.tests.${row.test_key}`, `${row.test_name} statistic`, "Chi-Square Tests Table", row.statistic)}>{formatStat(row.statistic)}</td>
-                    <td {...ex("chi_square.tests.df", `${row.test_name} df`, "Chi-Square Tests Table", row.df)}>{row.df ?? "-"}</td>
-                    <td className={row.p_value !== null && row.p_value < 0.05 ? "font-semibold" : undefined} {...ex(`chi_square.tests.${row.test_key}.p`, `${row.test_name} p-value`, "Chi-Square Tests Table", row.p_value)}>
+                    <td className="text-left" {...ex(`chi_square.tests.${row.test_key}`, row.test_name, testsParent)}>
+                      {row.test_name}
+                    </td>
+                    <td {...ex(`chi_square.tests.${row.test_key}`, t("ws.statLabel", { name: row.test_name }), testsParent, row.statistic)}>
+                      {formatStat(row.statistic)}
+                    </td>
+                    <td {...ex("chi_square.tests.df", t("chi.dfCell", { name: row.test_name }), testsParent, row.df)}>
+                      {row.df ?? "-"}
+                    </td>
+                    <td
+                      className={row.p_value !== null && row.p_value < 0.05 ? "font-semibold" : undefined}
+                      {...ex(`chi_square.tests.${row.test_key}.p`, t("ws.pLabel", { name: row.test_name }), testsParent, row.p_value)}
+                    >
                       {row.p_value === null ? "NA" : formatPValue(row.p_value)}
                     </td>
                     {hasTestNotes && (
-                      <td className="text-left text-[11px]" style={{ color: "var(--ink-muted)" }} {...(row.note ? ex(`chi_square.tests.${row.test_key}`, `${row.test_name} note`, "Chi-Square Tests Table", row.note) : {})}>
+                      <td
+                        className="text-left text-[11px]"
+                        style={{ color: "var(--ink-muted)" }}
+                        {...(row.note ? ex(`chi_square.tests.${row.test_key}`, t("chi.noteCell", { name: row.test_name }), testsParent, row.note) : {})}
+                      >
                         {row.note ?? ""}
                       </td>
                     )}
@@ -276,19 +306,23 @@ export function ChiSquarePane() {
 
       {nominalRows.length > 0 && (
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Nominal Association</h3>
+          <h3 className="text-sm font-semibold">{t("chi.nominalGroup")}</h3>
           <table className="apa-table" data-testid="chi-square-nominal-table">
             <thead>
               <tr>
-                <th>Measure</th>
-                <th>Value</th>
+                <th>{t("ws.measure")}</th>
+                <th>{t("ws.value")}</th>
               </tr>
             </thead>
             <tbody>
               {nominalRows.map((row) => (
-                <tr key={row.label}>
-                  <td className="text-left" {...ex(`chi_square.nominal.${row.key}`, row.label, "Nominal Association Table")}>{row.label}</td>
-                  <td {...ex(`chi_square.nominal.${row.key}`, `${row.label} value`, "Nominal Association Table", row.value)}>{formatStat(row.value)}</td>
+                <tr key={row.key}>
+                  <td className="text-left" {...ex(`chi_square.nominal.${row.key}`, row.label, nominalParent)}>
+                    {row.label}
+                  </td>
+                  <td {...ex(`chi_square.nominal.${row.key}`, t("chi.valCell", { name: row.label }), nominalParent, row.value)}>
+                    {formatStat(row.value)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -306,7 +340,7 @@ export function ChiSquarePane() {
       )}
       <AnalysisNotes
         notes={notes} explainId="chi_square.diagnostics.cochran" explainKind="diagnostic_badge"
-        explainParent="Contingency Tables Notes" explainValue={String(diagnostics.cochran_violated)}
+        explainParent={t("chi.notesParent")} explainValue={String(diagnostics.cochran_violated)}
       />
     </article>
   );
