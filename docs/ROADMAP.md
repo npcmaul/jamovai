@@ -15,7 +15,7 @@ Milestone 1 (`S1.1`-`S1.8`), Milestone 2 (`S2.1`-`S2.3`), and Milestone 3 (`S3.1
 | `S4.1` | T-Tests -> Independent Samples Non-Parametric Parity (Mann-Whitney U + Hodges-Lehmann + Rank-Biserial r + Explain) | `S4.0` | `<= 400` LoC | `PASS` |
 | `S4.2.a` | Bilingual EN/ID Foundation (EN/ID symbol toggle left of Settings/Display, uiPrefsStore, chrome + ExplainBubble LLM translation & language-partitioned cache) | `S4.1` | `<= 400` LoC | `PASS` |
 | `S4.2.b` | Bilingual EN/ID Static Dictionary across analysis panels & APA tables (universal APA symbols preserved; English offline fallback note) | `S4.2.a` | `<= 400` LoC | `PASS` |
-| `S4.3.a` | T-Tests -> Paired Samples Non-Parametric Parity (Shared Wilcoxon Signed-Rank, Walsh HL/CI, Rank-Biserial r, Explain & Effect Coupling Fix) | `S4.2.b` | `<= 400` LoC | `BUILDING` |
+| `S4.3.a` | T-Tests -> Paired Samples Non-Parametric Parity (Shared Wilcoxon Signed-Rank, Walsh HL/CI, Rank-Biserial r, Explain & Effect Coupling Fix) | `S4.2.b` | `<= 400` LoC | `PASS` |
 | `S4.3.b` | T-Tests -> One-Sample Non-Parametric Parity (Wilcoxon Signed-Rank reusing shared primitives + Explain) | `S4.3.a` | `<= 400` LoC | `TODO` |
 | `S4.4` | ANOVA -> One-Way Non-Parametric Parity (Kruskal-Wallis + DSCF Post-Hoc + Explain) | `S4.3.b` | `<= 400` LoC | `TODO` |
 | `S4.5.a` | Regression -> Linear Regression (OLS) backend, syntax & diagnostics | `S4.4` | `<= 400` LoC | `TODO` |
