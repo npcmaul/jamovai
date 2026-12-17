@@ -224,7 +224,7 @@ const PAIRED_RESULT: PairedTTestResponse = {
     n_total: 48,
     n_used: 48,
     n_missing: 0,
-    options: { student_t: true, cohens_d: true, shapiro_wilk: true, descriptives: true, boxplot: false },
+    options: { student_t: true, wilcoxon: false, cohens_d: true, shapiro_wilk: true, descriptives: true, boxplot: false },
   },
   ttest_rows: [
     { test_key: "student", test_name: "Student's t", statistic: 2.42, df: 47, p_value: 0.019, mean_diff: 4.5, sd_diff: 12.8, se_diff: 1.85, ci_low: 0.77, ci_high: 8.23, cohens_d: 0.35 },

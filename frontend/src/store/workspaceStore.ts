@@ -59,6 +59,7 @@ export const DEFAULT_TTEST_OPTIONS: IndependentTTestOptions = {
 
 export const DEFAULT_PAIRED_OPTIONS: PairedTTestOptions = {
   student_t: true,
+  wilcoxon: false,
   cohens_d: true,
   shapiro_wilk: true,
   descriptives: true,

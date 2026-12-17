@@ -902,6 +902,61 @@ def generate_one_sample_ttest_syntax(
     return "\n".join(lines) + "\n"
 
 
+def _wilcoxon_syntax_lines(
+    diff_var: str, include_effect: bool, shift_expr: str | None = None
+) -> list[str]:
+    zero_hl = shift_expr if shift_expr is not None else "0.0"
+    hl_e = f"hl_d + {shift_expr}" if shift_expr is not None else "hl_d"
+    lo_e = f"c_lo + {shift_expr}" if shift_expr is not None else "c_lo"
+    hi_e = f"c_hi + {shift_expr}" if shift_expr is not None else "c_hi"
+    lines = [
+        "",
+        "# Non-parametric Wilcoxon signed-rank, Walsh Hodges-Lehmann & 95% CI",
+        f"_nz = {diff_var}[{diff_var} != 0.0]; _m = int(_nz.size)",
+        "if _m == 0:",
+        f"    _zh = 0.0 if {zero_hl} == 0.0 else float({zero_hl})",
+        "    w_plus, wx_p, hl_val, ci_text, r_rb = 0.0, 1.0, _zh, 'NA', 0.0",
+        "else:",
+        "    w_plus = float(np.sum(stats.rankdata(np.abs(_nz))[_nz > 0.0]))",
+        "    w_plus = 0.0 if w_plus == 0.0 else w_plus",
+        "    _wr = stats.wilcoxon(",
+        "        _nz, zero_method='wilcox', alternative='two-sided', method='auto'",
+        "    )",
+        "    wx_p = float(_wr.pvalue) if math.isfinite(float(_wr.pvalue)) else 1.0",
+        "    r_rb = (2.0 * w_plus) / (_m * (_m + 1) / 2.0) - 1.0",
+        "    r_rb = 0.0 if r_rb == 0.0 else r_rb",
+        "    _xs, _nw = np.sort(_nz), _m * (_m + 1) // 2",
+        "    _wi, _wj = np.triu_indices(_m) if _nw <= 200_000 else (None, None)",
+        "    _wl = np.sort(0.5 * (_xs[_wi] + _xs[_wj])) if _wi is not None else None",
+        "    def _kw(k):",
+        "        if _wl is not None: v = float(_wl[k - 1]); return 0.0 if v == 0.0 else v",
+        "        lo, hi = float(_xs[0]), float(_xs[-1])",
+        "        if lo == hi or k <= 1: return 0.0 if lo == 0.0 else lo",
+        "        if k >= _nw: return 0.0 if hi == 0.0 else hi",
+        "        for _ in range(64):",
+        "            mid = lo * 0.5 + hi * 0.5",
+        "            if mid == lo or mid == hi: break",
+        "            ap = int(np.sum(np.searchsorted(_xs, 2.0 * mid - _xs, side='right')))",
+        "            if (ap + int(np.searchsorted(_xs, mid, side='right'))) // 2 >= k: hi = mid",
+        "            else: lo = mid",
+        "        return 0.0 if hi == 0.0 else hi",
+        "    hl_d = _kw((_nw + 1) // 2) if _nw % 2 == 1 else (",
+        "        0.5 * (_kw(_nw // 2) + _kw(_nw // 2 + 1))",
+        "    )",
+        f"    hl_val = 0.0 if ({hl_e}) == 0.0 else ({hl_e})",
+        "    _wsig = math.sqrt(_m * (_m + 1) * (2 * _m + 1) / 24.0)",
+        "    _kc = math.floor(_nw / 2.0 - float(stats.norm.ppf(0.975)) * _wsig + 0.5)",
+        "    if _kc < 1: ci_text = 'NA'",
+        "    else:",
+        "        c_lo, c_hi = _kw(_kc), _kw(_nw - _kc + 1)",
+        f"        ci_text = f'[{{{lo_e}:.2f}}, {{{hi_e}:.2f}}]'",
+        "print(f'Wilcoxon W: W={w_plus:.1f}, p={wx_p:.5f}, HL={hl_val:.3f}, 95% CI={ci_text}')",
+    ]
+    if include_effect:
+        lines.append("print(f'Rank-Biserial r: {r_rb:.3f}')")
+    return lines
+
+
 def generate_paired_ttest_syntax(
     *,
     dataset_name: str,
@@ -986,7 +1041,10 @@ def generate_paired_ttest_syntax(
             ]
         )
 
-    if options.cohens_d:
+    if options.wilcoxon:
+        lines.extend(_wilcoxon_syntax_lines("difference", options.cohens_d))
+
+    if options.cohens_d and (options.student_t or not options.wilcoxon):
         lines.extend(
             [
                 "",

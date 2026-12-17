@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
@@ -113,6 +113,7 @@ const RESULT: PairedTTestResponse = {
   diagnostics: {
     shapiro_p: 0.0461,
     normality_violated: true,
+    recommended_test: "wilcoxon",
   },
   difference_sd: 4.6831,
   boxplot_groups: [
@@ -319,5 +320,93 @@ describe("Paired samples t-test workspace slice", () => {
     await user.click(screen.getByTestId("analysis-paired_ttest"));
     expect(screen.getByTestId("paired-results")).toBeInTheDocument();
     expect(screen.getByTestId("paired-options")).toBeInTheDocument();
+  });
+
+  it("renders unified Student + Wilcoxon APA table, 1-click CTA, small-N CI, and standalone effect table", () => {
+    const wxRow = {
+      test_key: "wilcoxon" as const,
+      test_name: "Wilcoxon W",
+      statistic: 27.0,
+      df: null,
+      p_value: 0.031,
+      mean_diff: 4.5,
+      sd_diff: null,
+      se_diff: null,
+      ci_low: 0.5,
+      ci_high: 8.5,
+      cohens_d: null,
+      rank_biserial_r: 0.929,
+    };
+
+    const { rerender } = render(<App initialEntered />);
+    const enableBtn = screen.getByTestId("enable-paired-wilcoxon-button");
+    fireEvent.click(enableBtn, { ctrlKey: true });
+    expect(useWorkspaceStore.getState().pairedOptions.wilcoxon).toBe(false);
+    fireEvent.click(enableBtn, { metaKey: true });
+    expect(useWorkspaceStore.getState().pairedOptions.wilcoxon).toBe(false);
+    expect(sentPayloads.map((p) => p.target.id)).toEqual(["paired.option.wilcoxon", "paired.option.wilcoxon"]);
+    sentPayloads.length = 0;
+    fireEvent.click(enableBtn);
+    expect(useWorkspaceStore.getState().pairedOptions.wilcoxon).toBe(true);
+
+    act(() => {
+      useWorkspaceStore.setState({
+        pairedOptions: { ...DEFAULT_PAIRED_OPTIONS, wilcoxon: true },
+        pairedResult: {
+          ...RESULT,
+          analysis: { ...RESULT.analysis, options: { ...DEFAULT_PAIRED_OPTIONS, wilcoxon: true } },
+          ttest_rows: [...RESULT.ttest_rows, wxRow],
+        },
+      });
+    });
+    rerender(<App initialEntered />);
+
+    expect(screen.queryByTestId("enable-paired-wilcoxon-button")).toBeNull();
+    const table = screen.getByTestId("paired-table");
+    const headers = within(table).getAllByRole("columnheader").map((th) => th.textContent);
+    expect(headers).toEqual(["Test", "Statistic (t / W)", "df", "p", "Difference", "95% CI", "Effect Size"]);
+    expect(within(table).getByText("Wilcoxon W").closest("td")).toHaveTextContent("Recommended");
+    expect(within(table).getByText("27.0")).toBeInTheDocument();
+    expect(within(table).getByText("[0.50, 8.50]")).toBeInTheDocument();
+    expect(table.querySelector('[data-explain-id="paired.results.wilcoxon.rank_biserial_r"]')).toHaveTextContent("rrb = 0.929");
+    expect(screen.getByText(/reports positive rank sum W\+/i)).toBeInTheDocument();
+
+    fireEvent.click(within(table).getByText("27.0"), { ctrlKey: true });
+    fireEvent.click(screen.getByText(/depart from a bell shape/).closest("[data-explain-id]") as Element, { ctrlKey: true });
+    expect(sentPayloads[0]?.target.id).toBe("paired.results.wilcoxon.w");
+    expect(sentPayloads[0]?.results_summary?.wilcoxon_w).toBeCloseTo(27.0);
+    expect(sentPayloads[0]?.results_summary?.wilcoxon_ci_low).toBeCloseTo(0.5);
+    expect(sentPayloads[0]?.results_summary?.rank_biserial_r).toBeCloseTo(0.929);
+    expect(sentPayloads[0]?.diagnostics?.recommended_test).toBe("wilcoxon");
+    expect(sentPayloads[1]?.target.id).toBe("paired.assumptions.shapiro.badge");
+
+    act(() => {
+      useWorkspaceStore.setState({
+        pairedResult: {
+          ...RESULT,
+          analysis: { ...RESULT.analysis, options: { ...DEFAULT_PAIRED_OPTIONS, student_t: false, wilcoxon: true } },
+          ttest_rows: [{ ...wxRow, ci_low: null, ci_high: null }],
+        },
+      });
+    });
+    rerender(<App initialEntered />);
+    expect(screen.getByText(/unavailable for very small groups/i)).toBeInTheDocument();
+
+    act(() => {
+      useWorkspaceStore.setState({
+        pairedResult: {
+          ...RESULT,
+          analysis: { ...RESULT.analysis, options: { ...DEFAULT_PAIRED_OPTIONS, student_t: false, wilcoxon: false, cohens_d: true } },
+          ttest_rows: [],
+          cohens_d: 0.9152,
+        },
+      });
+    });
+    rerender(<App initialEntered />);
+    expect(screen.queryByTestId("paired-table")).toBeNull();
+    const effectCell = within(screen.getByTestId("paired-effect-table")).getByText("0.915");
+    fireEvent.click(effectCell, { ctrlKey: true });
+    expect(sentPayloads[2]?.target.id).toBe("paired.results.cohens_d");
+    expect(sentPayloads[2]?.results_summary?.cohens_d).toBeCloseTo(0.9152);
   });
 });

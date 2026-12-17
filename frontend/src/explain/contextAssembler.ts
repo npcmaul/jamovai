@@ -336,7 +336,8 @@ function summarizeAnova(res: OneWayAnovaResponse) {
 }
 
 function summarizePaired(res: PairedTTestResponse) {
-  const row = res.ttest_rows[0];
+  const row = res.ttest_rows.find((r) => r.test_key === "student");
+  const wx = res.ttest_rows.find((r) => r.test_key === "wilcoxon");
   return {
     analysis: {
       test_id: "paired_ttest" as const, dependent_var: res.analysis.variable_1, grouping_var: res.analysis.variable_2,
@@ -344,11 +345,19 @@ function summarizePaired(res: PairedTTestResponse) {
       groups: res.descriptives.filter((g) => g.n >= MIN_NON_IDENTIFYING_GROUP_N).map((g) => ({ name: g.name, n: g.n, mean: g.mean, sd: g.sd, median: g.median })),
       options_enabled: enabledOptions(res.analysis.options),
     },
-    diagnostics: { shapiro_p_min: res.diagnostics.shapiro_p, normality_violated: res.diagnostics.normality_violated },
+    diagnostics: {
+      shapiro_p_min: res.diagnostics.shapiro_p,
+      normality_violated: res.diagnostics.normality_violated,
+      recommended_test: res.diagnostics.recommended_test ?? null,
+    },
     resultsSummary: {
       paired_t: row?.statistic ?? null, paired_df: row?.df ?? null, paired_p: row?.p_value ?? null,
       paired_mean_diff: row?.mean_diff ?? null, paired_sd_diff: row?.sd_diff ?? null,
-      paired_ci_low: row?.ci_low ?? null, paired_ci_high: row?.ci_high ?? null, cohens_d: row?.cohens_d ?? null,
+      paired_ci_low: row?.ci_low ?? null, paired_ci_high: row?.ci_high ?? null,
+      cohens_d: row?.cohens_d ?? res.cohens_d ?? null,
+      wilcoxon_w: wx?.statistic ?? null, wilcoxon_p: wx?.p_value ?? null,
+      wilcoxon_hl: wx?.mean_diff ?? null, wilcoxon_ci_low: wx?.ci_low ?? null,
+      wilcoxon_ci_high: wx?.ci_high ?? null, rank_biserial_r: wx?.rank_biserial_r ?? null,
     },
   };
 }
