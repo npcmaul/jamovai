@@ -253,7 +253,55 @@ def generate_independent_ttest_syntax(
             ]
         )
 
-    if options.cohens_d:
+    if options.mann_whitney:
+        lines.extend([
+            "",
+            "# Non-parametric Mann-Whitney U, Hodges-Lehmann shift & 95% CI",
+            "n_pairs = n1 * n2",
+            "if float(np.ptp(np.concatenate([g1, g2]))) == 0.0:",
+            "    u1, u_stat, mw_p = n_pairs / 2.0, n_pairs / 2.0, 1.0",
+            "else:",
+            "    mw = stats.mannwhitneyu(g1, g2, alternative='two-sided', method='auto')",
+            "    u1 = float(mw.statistic)",
+            "    u_stat, mw_p = min(u1, n_pairs - u1), (",
+            "        float(mw.pvalue) if math.isfinite(float(mw.pvalue)) else 1.0)",
+            "x_s, y_s = np.sort(g1), np.sort(g2)",
+            "_mw_d = np.sort(np.subtract.outer(x_s, y_s).ravel()) if n_pairs <= 200_000 else None",
+            "def _kth_diff(k):",
+            "    if _mw_d is not None:",
+            "        v = float(_mw_d[k - 1]); return 0.0 if v == 0.0 else v",
+            "    lo, hi = float(x_s[0] - y_s[-1]), float(x_s[-1] - y_s[0])",
+            "    if lo == hi or k <= 1: return 0.0 if lo == 0.0 else lo",
+            "    if k >= n_pairs: return 0.0 if hi == 0.0 else hi",
+            "    for _ in range(64):",
+            "        mid = lo * 0.5 + hi * 0.5",
+            "        if mid == lo or mid == hi: break",
+            "        cnt = int(np.sum(n2 - np.searchsorted(y_s, x_s - mid, side='left')",
+            "            if n1 <= n2 else np.searchsorted(x_s, y_s + mid, side='right')))",
+            "        if cnt >= k: hi = mid",
+            "        else: lo = mid",
+            "    return 0.0 if hi == 0.0 else hi",
+            "hl_diff = _kth_diff((n_pairs + 1) // 2) if n_pairs % 2 == 1 else (",
+            "    0.5 * (_kth_diff(n_pairs // 2) + _kth_diff(n_pairs // 2 + 1)))",
+            "hl_diff = 0.0 if hl_diff == 0.0 else hl_diff",
+            "k_ci = math.floor(n_pairs / 2.0 - float(stats.norm.ppf(0.975)) *",
+            "    math.sqrt(n_pairs * (n1 + n2 + 1) / 12.0) + 0.5)",
+            "ci_text = (",
+            "    'NA' if k_ci < 1",
+            "    else f'[{_kth_diff(k_ci):.2f}, {_kth_diff(n_pairs - k_ci + 1):.2f}]'",
+            ")",
+            "print(",
+            "    f'Mann-Whitney U: U={u_stat:.1f}, p={mw_p:.5f}, '",
+            "    f'HL={hl_diff:.3f}, 95% CI={ci_text}'",
+            ")",
+        ])
+        if options.cohens_d:
+            lines.extend([
+                "r_rb = (2.0 * u1) / n_pairs - 1.0",
+                "print(f'Rank-Biserial r: {(0.0 if r_rb == 0.0 else r_rb):.3f}')",
+            ])
+
+    if options.cohens_d and (options.student_t or options.welch_t):
         lines.extend(
             [
                 "",

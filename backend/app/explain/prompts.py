@@ -11,7 +11,8 @@ ELI5_MODE_RULE = (
     "p-value, p equals, t-test, Student's, Welch's, Levene, Shapiro-Wilk, Cohen's d, "
     "variance, distribution, statistically significant, SD, df, standard deviation, "
     "degrees of freedom, median, quartile, whisker, boxplot, pooled, residual, "
-    "heteroscedasticity, homoscedasticity, Type I error, Satterthwaite, or 'n equals'. "
+    "heteroscedasticity, homoscedasticity, Type I error, Satterthwaite, "
+    "confidence interval, or 'n equals'. "
     "Use a brand-new analogy that differs from previous_explanation."
 )
 
@@ -229,7 +230,8 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
             )
     elif is_eli5:
         directives.append(
-            "Kid-friendly safety rule: if one team's scores bounce around wildly compared to the "
+            "Kid-friendly safety rule: never say Mann-Whitney, Hodges-Lehmann, rank-biserial, "
+            "or non-parametric; if one team's scores bounce around wildly compared to the "
             "other team, simply say to trust the fairer second row instead."
         )
     elif is_simplifying:
@@ -247,7 +249,9 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
                 "unequal group spreads (group sd values), and direct the learner to read Welch's "
                 "t (results_summary.welch_p and results_summary.welch_df) instead.",
                 "If diagnostics.normality_violated is true, note the normality departure and "
-                "mention checking with a non-parametric Mann-Whitney U test.",
+                "mention checking with Mann-Whitney U. Read mann_whitney_u, mann_whitney_p, "
+                "mann_whitney_hl_diff, mann_whitney_ci_low, mann_whitney_ci_high, and "
+                "rank_biserial_r from results_summary when present.",
             ]
         )
 

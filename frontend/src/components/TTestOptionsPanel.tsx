@@ -24,13 +24,19 @@ const TEST_CHECKBOXES: CheckboxSpec[] = [
     hint: "Robust to unequal group variances",
     explainId: "ttest.option.welch_t",
   },
+  {
+    key: "mann_whitney",
+    label: "Mann-Whitney U",
+    hint: "Non-parametric rank test (skewed/non-normal data)",
+    explainId: "ttest.option.mann_whitney",
+  },
 ];
 
 const EXTRA_CHECKBOXES: CheckboxSpec[] = [
   {
     key: "cohens_d",
-    label: "Effect size (Cohen's d)",
-    hint: "Standardized mean difference",
+    label: "Effect size (Cohen's d / Rank-Biserial r)",
+    hint: "Cohen's d for t-tests; Rank-Biserial r for Mann-Whitney",
     explainId: "ttest.option.cohens_d",
   },
 ];

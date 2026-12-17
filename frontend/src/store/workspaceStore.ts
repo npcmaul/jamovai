@@ -54,6 +54,7 @@ export const DEFAULT_TTEST_OPTIONS: IndependentTTestOptions = {
   shapiro_wilk: true,
   cohens_d: true,
   boxplot: true,
+  mann_whitney: false,
 };
 
 export const DEFAULT_PAIRED_OPTIONS: PairedTTestOptions = {

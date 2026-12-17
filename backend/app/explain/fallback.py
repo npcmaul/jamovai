@@ -368,6 +368,102 @@ def _explain_welch_result(payload: ExplainContextPayload, depth: int) -> str:
     )
 
 
+def _explain_mann_whitney(payload: ExplainContextPayload, depth: int) -> str:
+    a, diag, res = payload.analysis, payload.diagnostics, payload.results_summary
+    assert a is not None
+    avgs = _plain_averages_phrase(payload)
+    g1 = a.group_order[0] if len(a.group_order) > 0 else "group 1"
+    g2 = a.group_order[1] if len(a.group_order) > 1 else "group 2"
+    tid = payload.target.id
+    raw = "option" if tid == "ttest.option.mann_whitney" else tid.rsplit(".", 1)[-1]
+    key = raw if raw in {"option", "u", "p", "hl_diff", "ci", "rank_biserial_r"} else (
+        "rank_biserial_r" if "rank" in payload.target.label.lower() else "p"
+    )
+    u_s = _fmt_num(res.mann_whitney_u if res else None, 1)
+    p_s = _fmt_p(res.mann_whitney_p if res else None)
+    hl_s = _fmt_num(res.mann_whitney_hl_diff if res else None, 3)
+    c_lo, c_hi = (res.mann_whitney_ci_low, res.mann_whitney_ci_high) if res else (None, None)
+    ci_ok = c_lo is not None and c_hi is not None
+    ci_s = f"[{c_lo:.2f}, {c_hi:.2f}]" if ci_ok else "unavailable (small N)"
+    r_v = res.rank_biserial_r if res else None
+    r_s = _fmt_num(r_v, 3)
+    ar = abs(r_v) if r_v is not None else 0.0
+    mag = "large" if ar >= 0.5 else "medium" if ar >= 0.3 else "small"
+    norm_bad = bool(diag and diag.normality_violated)
+    active = res is not None and res.mann_whitney_p is not None
+    dep, grp, sh_p = a.dependent_var, a.grouping_var, _fmt_p(diag.shapiro_p_min if diag else None)
+    opt_b = "safer when skewed." if norm_bad else "confirms gap without a bell curve."
+    opt_s = (f" (U equals {u_s}, p equals {p_s})." if active else " (enable to run).") + (
+        " Prefer it here." if norm_bad else ""
+    )
+    opt_t = (
+        f"U equals {u_s}, p equals {p_s}, shift {hl_s}, Rank-Biserial r equals {r_s}."
+        if active
+        else "computes U, Hodges-Lehmann shift, 95% CI, and Rank-Biserial r."
+    )
+    ci_msgs = (
+        f"Range {ci_s} marks plausible typical gaps between {avgs}.",
+        f"Bracket {ci_s} frames the {hl_s} shift between {g1} and {g2}.",
+        f"Distribution-free 95% CI is {ci_s} around shift {hl_s}.",
+        f"95% CI is {ci_s} around {hl_s}, inverted from Mann-Whitney ranks.",
+    ) if ci_ok else (
+        f"Groups are too small for a 95% range around {hl_s}.",
+        f"Too few pairs to bracket {hl_s} between {g1} and {g2}.",
+        f"No 95% CI shown: sample too small around shift {hl_s}.",
+        f"95% CI unavailable: too few pairs for 95% coverage (shift {hl_s}).",
+    )
+    tbl = {
+        "option": (
+            f"Line up cards low to high across {avgs}. Order picks the fair winner.",
+            f"Rank every player first to last for {avgs} instead of adding scores.",
+            f"Ranks {dep} low to high across {avgs}, staying fair when lopsided.",
+            f"Sorts {avgs} into one leaderboard; {opt_b}",
+            f"Mann-Whitney U compares {dep} ranks across {grp}{opt_s}",
+            f"Ranks pooled scores across {grp} (Shapiro p equals {sh_p}); {opt_t}",
+        ),
+        "u": (
+            f"Pair players from {avgs} head to head; counts how often one team wins.",
+            f"Counts order wins between {avgs}; lopsided tallies show a clear lead.",
+            f"This tally ({u_s}) counts how often one group outranks {avgs}.",
+            f"Sorting {avgs} gives Mann-Whitney U equals {u_s} for rank separation.",
+            f"Mann-Whitney U equals {u_s} (p equals {p_s}) across {g1} and {g2}.",
+            f"U equals {u_s} (smaller of U1, U2 for {g1} vs {g2}), p equals {p_s}.",
+        ),
+        "p": (
+            f"Shuffle spots in a hat for {avgs}; tiny numbers mean luck rarely wins.",
+            f"Checks if the order lead between {avgs} is real; tiny beats luck.",
+            f"Checks if rank gap on {dep} across {avgs} is luck (currently {p_s}).",
+            f"Like shuffled rankings across {avgs}, {p_s} gauges the {dep} rank gap.",
+            f"Mann-Whitney U gives p equals {p_s} (U equals {u_s}, shift {hl_s}).",
+            f"Two-sided Mann-Whitney U gives p equals {p_s} (Shapiro p equals {sh_p}).",
+        ),
+        "hl_diff": (
+            f"Compare every pair across {avgs}; picks the middle gap between them.",
+            f"Shows the typical gap between pairs from {avgs}, ignoring extremes.",
+            f"Shows typical middle gap ({hl_s}) across {avgs}, resisting extremes.",
+            f"Pairing {g1} vs {g2} gives {hl_s} as the middle shift, safe from skew.",
+            f"Hodges-Lehmann shift is {hl_s} ({g1} minus {g2}), robust under skew.",
+            f"Hodges-Lehmann equals {hl_s}, median pairwise diff; 95% CI {ci_s}.",
+        ),
+        "ci": (
+            f"Chalk guardrails around the typical gap for {avgs}; true shift sits inside.",
+            f"Two guardrails framing the likely typical gap between {avgs}.",
+            *ci_msgs,
+        ),
+        "rank_biserial_r": (
+            f"Tug-of-war meter from minus one to plus one for {avgs}; ends dominate.",
+            f"Win-rate ruler across {avgs}; near zero is even, near one is a sweep.",
+            f"Measures rank win-rate gap for {avgs}: {r_s} shows a {mag} gap.",
+            f"Rank-Biserial r ({r_s}) acts as a minus 1 to 1 scoreboard for {g1} vs {g2}.",
+            f"Rank-Biserial r is {r_s} ({mag} effect, {g1} minus {g2}; p equals {p_s}).",
+            f"Rank-Biserial r equals {r_s} ({mag}: 0.1, 0.3, 0.5) as 2 times U1 over "
+            f"n1 times n2 minus 1.",
+        ),
+    }
+    row = tbl[key]
+    return row[0 if _is_alt_eli5(payload) else 1] if depth == 0 else row[depth + 1]
+
+
 def _explain_levene(payload: ExplainContextPayload, depth: int) -> str:
     analysis = payload.analysis
     assert analysis is not None
@@ -441,9 +537,10 @@ def _explain_levene(payload: ExplainContextPayload, depth: int) -> str:
 def _explain_shapiro(payload: ExplainContextPayload, depth: int) -> str:
     analysis = payload.analysis
     assert analysis is not None
-    diag = payload.diagnostics
+    diag, res = payload.diagnostics, payload.results_summary
     sh_p = _fmt_p(diag.shapiro_p_min if diag else None)
     violated = bool(diag and diag.normality_violated)
+    has_mw = bool(res and res.mann_whitney_p is not None)
 
     if depth == 0:
         if violated:
@@ -490,7 +587,13 @@ def _explain_shapiro(payload: ExplainContextPayload, depth: int) -> str:
         )
     if depth == 4:
         verdict = (
-            "suggests a departure from normality; verify with Mann-Whitney U"
+            (
+                f"suggests non-normality; active Mann-Whitney U reports U equals "
+                f"{_fmt_num(res.mann_whitney_u if res else None, 1)} and p equals "
+                f"{_fmt_p(res.mann_whitney_p if res else None)}"
+                if has_mw
+                else "suggests a departure from normality; verify with Mann-Whitney U"
+            )
             if violated
             else "indicates residual and within-group normality are plausible"
         )
@@ -500,7 +603,12 @@ def _explain_shapiro(payload: ExplainContextPayload, depth: int) -> str:
             f"at n equals {analysis.n_used}."
         )
     verdict = (
-        "is below 0.05, suggesting a departure from normality so consider Mann-Whitney U"
+        (
+            f"is below 0.05, suggesting non-normality; active Mann-Whitney U gives "
+            f"p equals {_fmt_p(res.mann_whitney_p if res else None)}"
+            if has_mw
+            else "is below 0.05, suggesting a departure from normality so consider Mann-Whitney U"
+        )
         if violated
         else "is at least 0.05, suggesting normality is plausible for this t-test"
     )
@@ -682,7 +790,8 @@ def _explain_dataset_or_syntax(payload: ExplainContextPayload, depth: int) -> st
         ),
         "independent_ttest": (
             "Independent Samples t-test", f"comparing {dep} across {grp}", f"{dep} by {grp}",
-            "listwise deletion, mean-centered Levene, Welch-Satterthwaite df, and Cohen's d",
+            "listwise deletion, mean-centered Levene, Welch-Satterthwaite df, Cohen's d"
+            + (", and Mann-Whitney U" if "mann_whitney" in analysis.options_enabled else ""),
         ),
     }
     title, bridge_action, tech_scope, tech_details = syntax_meta.get(
@@ -750,6 +859,8 @@ def _explain_generic_ui_text(payload: ExplainContextPayload, depth: int) -> str:
 
     if "welch" in label_low:
         return _explain_welch_result(payload, depth)
+    if any(k in label_low for k in ("mann-whitney", "rank-biserial", "hodges-lehmann")):
+        return _explain_mann_whitney(payload, depth)
     if "levene" in label_low or "homogeneity" in label_low or "variance" in label_low:
         return _explain_levene(payload, depth)
     if "shapiro" in label_low or "normality" in label_low:
@@ -851,6 +962,8 @@ def build_context_aware_fallback(payload: ExplainContextPayload) -> str:
         return _explain_student_option(payload, depth)
     if target_id == "ttest.option.welch_t":
         return _explain_welch_option(payload, depth)
+    if target_id == "ttest.option.mann_whitney":
+        return _explain_mann_whitney(payload, depth)
     if target_id == "ttest.option.levene" or "levene" in target_id:
         return _explain_levene(payload, depth)
     if target_id == "ttest.option.shapiro_wilk" or "shapiro" in target_id:
@@ -864,6 +977,8 @@ def build_context_aware_fallback(payload: ExplainContextPayload) -> str:
         return _explain_student_result(payload, depth)
     if target_id.startswith("ttest.results.welch."):
         return _explain_welch_result(payload, depth)
+    if target_id.startswith("ttest.results.mann_whitney."):
+        return _explain_mann_whitney(payload, depth)
     if target_id.startswith("ttest.results.descriptives."):
         return _explain_descriptives(payload, depth)
 

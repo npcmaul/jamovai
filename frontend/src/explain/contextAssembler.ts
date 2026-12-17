@@ -562,6 +562,7 @@ export function assembleExplainPayload(
 
   const studentRow = res.ttest_rows.find((row) => row.test_key === "student");
   const welchRow = res.ttest_rows.find((row) => row.test_key === "welch");
+  const mwRow = res.ttest_rows.find((row) => row.test_key === "mann_whitney");
 
   const resultsSummary: ExplainResultsSummary = {
     student_t: studentRow?.statistic ?? null,
@@ -571,6 +572,12 @@ export function assembleExplainPayload(
     welch_df: welchRow?.df ?? null,
     welch_p: welchRow?.p_value ?? null,
     cohens_d: studentRow?.cohens_d ?? welchRow?.cohens_d ?? null,
+    mann_whitney_u: mwRow?.statistic ?? null,
+    mann_whitney_p: mwRow?.p_value ?? null,
+    mann_whitney_hl_diff: mwRow?.mean_diff ?? null,
+    mann_whitney_ci_low: mwRow?.ci_low ?? null,
+    mann_whitney_ci_high: mwRow?.ci_high ?? null,
+    rank_biserial_r: mwRow?.rank_biserial_r ?? null,
   };
 
   payload.analysis = analysis;

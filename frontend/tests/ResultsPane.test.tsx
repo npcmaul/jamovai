@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ResultsPane, formatPValue } from "../src/components/ResultsPane";
 import { useWorkspaceStore } from "../src/store/workspaceStore";
@@ -22,6 +22,7 @@ const SAMPLE_RESULT: IndependentTTestResponse = {
       shapiro_wilk: true,
       cohens_d: true,
       boxplot: false,
+      mann_whitney: false,
     },
   },
   ttest_rows: [
@@ -191,5 +192,145 @@ describe("ResultsPane APA rendering", () => {
     });
     render(<ResultsPane />);
     expect(screen.getByRole("alert")).toHaveTextContent("exactly 2 non-empty groups");
+  });
+
+  it("renders unified APA table with Mann-Whitney U, Hodges-Lehmann CI, Rank-Biserial r, and small-N dash", () => {
+    const mwRow = {
+      test_key: "mann_whitney" as const,
+      test_name: "Mann-Whitney U",
+      statistic: 195.5,
+      df: null,
+      p_value: 0.05781,
+      mean_diff: -6.1,
+      se_diff: null,
+      ci_low: -12.6,
+      ci_high: 0.2,
+      cohens_d: null,
+      rank_biserial_r: -0.3212,
+    };
+    useWorkspaceStore.setState({
+      result: {
+        ...SAMPLE_RESULT,
+        analysis: {
+          ...SAMPLE_RESULT.analysis,
+          options: { ...SAMPLE_RESULT.analysis.options, mann_whitney: true },
+        },
+        ttest_rows: [...SAMPLE_RESULT.ttest_rows, mwRow],
+      },
+    });
+    const { rerender } = render(<ResultsPane />);
+
+    const table = screen.getAllByRole("table")[0]!;
+    const headers = within(table).getAllByRole("columnheader").map((th) => th.textContent);
+    expect(headers).toEqual([
+      "Test",
+      "Statistic (t / U)",
+      "df",
+      "p",
+      "Difference",
+      "SE diff",
+      "95% CI",
+      "Effect Size",
+    ]);
+    expect(within(table).getByText("Mann-Whitney U")).toBeInTheDocument();
+    expect(within(table).getByText("195.5")).toBeInTheDocument();
+    expect(within(table).getByText("-6.100")).toBeInTheDocument();
+    expect(within(table).getByText("[-12.60, 0.20]")).toBeInTheDocument();
+    expect(within(table).getAllByText(/d = -0\.651/)).toHaveLength(2);
+    expect(
+      table.querySelector('[data-explain-id="ttest.results.mann_whitney.rank_biserial_r"]'),
+    ).toHaveTextContent("rrb = -0.321");
+    expect(within(table).getAllByText("—")).toHaveLength(2);
+
+    // Mann-Whitney only with small-N null CI
+    act(() => {
+      useWorkspaceStore.setState({
+        result: {
+          ...SAMPLE_RESULT,
+          analysis: {
+            ...SAMPLE_RESULT.analysis,
+            options: {
+              ...SAMPLE_RESULT.analysis.options,
+              student_t: false,
+              welch_t: false,
+              mann_whitney: true,
+            },
+          },
+          ttest_rows: [{ ...mwRow, ci_low: null, ci_high: null }],
+        },
+      });
+    });
+    rerender(<ResultsPane />);
+    const mwOnlyHeaders = within(screen.getAllByRole("table")[0]!)
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent);
+    expect(mwOnlyHeaders).toEqual([
+      "Test",
+      "Statistic (U)",
+      "df",
+      "p",
+      "Hodges-Lehmann Δ",
+      "SE diff",
+      "95% CI",
+      "Rank-Biserial r",
+    ]);
+    expect(screen.getByText(/unavailable for very small groups/i)).toBeInTheDocument();
+  });
+
+  it("shows Normality Violation badge + 1-click Enable button, preserves Ctrl/Cmd+Click, and marks Recommended once enabled", () => {
+    const skewedDiag = {
+      ...SAMPLE_RESULT.diagnostics,
+      shapiro_p_min: 0.011,
+      normality_violated: true,
+      recommended_test: "mann_whitney" as const,
+    };
+    useWorkspaceStore.setState({
+      result: { ...SAMPLE_RESULT, diagnostics: skewedDiag },
+    });
+    const { rerender } = render(<ResultsPane />);
+
+    expect(screen.getByText(/Normality Violation \(Shapiro-Wilk p = 0\.011\)/i)).toBeInTheDocument();
+    const enableBtn = screen.getByTestId("enable-mann-whitney-button");
+
+    fireEvent.click(enableBtn, { ctrlKey: true });
+    expect(useWorkspaceStore.getState().options.mann_whitney).toBe(false);
+    fireEvent.click(enableBtn, { metaKey: true });
+    expect(useWorkspaceStore.getState().options.mann_whitney).toBe(false);
+
+    fireEvent.click(enableBtn);
+    expect(useWorkspaceStore.getState().options.mann_whitney).toBe(true);
+
+    act(() => {
+      useWorkspaceStore.setState({
+        result: {
+          ...SAMPLE_RESULT,
+          diagnostics: skewedDiag,
+          analysis: {
+            ...SAMPLE_RESULT.analysis,
+            options: { ...SAMPLE_RESULT.analysis.options, mann_whitney: true },
+          },
+          ttest_rows: [
+            ...SAMPLE_RESULT.ttest_rows,
+            {
+              test_key: "mann_whitney",
+              test_name: "Mann-Whitney U",
+              statistic: 120.0,
+              df: null,
+              p_value: 0.004,
+              mean_diff: -9.5,
+              se_diff: null,
+              ci_low: -15.0,
+              ci_high: -3.0,
+              cohens_d: null,
+              rank_biserial_r: -0.583,
+            },
+          ],
+        },
+      });
+    });
+    rerender(<ResultsPane />);
+    expect(screen.queryByTestId("enable-mann-whitney-button")).toBeNull();
+    const mwCell = screen.getByText("Mann-Whitney U").closest("td");
+    expect(mwCell).toHaveTextContent("Recommended");
   });
 });

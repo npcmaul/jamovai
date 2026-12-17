@@ -58,6 +58,11 @@ FORBIDDEN_ELI5_PATTERNS = [
     re.compile(r"\bwhisker", re.IGNORECASE),
     re.compile(r"\bquartile", re.IGNORECASE),
     re.compile(r"\bboxplot\b", re.IGNORECASE),
+    re.compile(r"mann-whitney", re.IGNORECASE),
+    re.compile(r"hodges-lehmann", re.IGNORECASE),
+    re.compile(r"rank-biserial", re.IGNORECASE),
+    re.compile(r"non-parametric", re.IGNORECASE),
+    re.compile(r"confidence interval", re.IGNORECASE),
 ]
 
 
@@ -102,6 +107,7 @@ def _make_eli5_payload(
                 "shapiro_wilk",
                 "cohens_d",
                 "boxplot",
+                "mann_whitney",
             ],
         )
         base["diagnostics"] = ExplainDiagnosticsSummary(
@@ -119,6 +125,12 @@ def _make_eli5_payload(
             welch_df=33.833,
             welch_p=0.03061,
             cohens_d=-0.6514,
+            mann_whitney_u=195.5,
+            mann_whitney_p=0.05781,
+            mann_whitney_hl_diff=-6.1,
+            mann_whitney_ci_low=-12.6,
+            mann_whitney_ci_high=0.2,
+            rank_biserial_r=-0.3212,
         )
     return ExplainContextPayload(**base)
 
@@ -200,10 +212,27 @@ async def test_stream_think_tag_stripping_across_split_chunks_and_url_normalizat
         ("ttest.option.levene", "option_control", "Homogeneity test (Levene's)", True),
         ("ttest.option.shapiro_wilk", "option_control", "Normality test (Shapiro-Wilk)", True),
         ("ttest.option.cohens_d", "option_control", "Effect size (Cohen's d)", True),
+        ("ttest.option.mann_whitney", "option_control", "Mann-Whitney U", True),
         ("ttest.option.boxplot", "option_control", "Boxplot option", True),
         ("ttest.results.student.p", "table_cell", "Student's t p-value", True),
         ("ttest.results.welch.p", "table_cell", "Welch's t p-value", True),
         ("ttest.results.student.cohens_d", "table_cell", "Student's t Cohen's d", True),
+        ("ttest.results.mann_whitney.u", "table_cell", "Mann-Whitney U statistic", True),
+        ("ttest.results.mann_whitney.p", "table_cell", "Mann-Whitney U p-value", True),
+        ("ttest.results.mann_whitney.hl_diff", "table_cell", "Hodges-Lehmann location shift", True),
+        (
+            "ttest.results.mann_whitney.ci",
+            "table_cell",
+            "Mann-Whitney 95% confidence interval",
+            True,
+        ),
+        (
+            "ttest.results.mann_whitney.rank_biserial_r",
+            "table_cell",
+            "Mann-Whitney U Rank-Biserial r",
+            True,
+        ),
+        ("ttest.assumptions.shapiro.badge", "diagnostic_badge", "Normality Departure Badge", True),
         ("ttest.results.descriptives.mean", "table_cell", "Group Descriptives", True),
         ("ttest.plot.boxplot", "plot_region", "Boxplot Spread (Crammed, SD 14.00)", True),
         ("dataset.column.exam_score", "ui_text", "Column exam_score (numeric)", True),

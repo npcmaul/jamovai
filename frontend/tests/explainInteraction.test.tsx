@@ -25,6 +25,7 @@ const LIVE_RESULT: IndependentTTestResponse = {
       shapiro_wilk: true,
       cohens_d: true,
       boxplot: false,
+      mann_whitney: false,
     },
   },
   ttest_rows: [
@@ -202,5 +203,33 @@ describe("Ctrl/Cmd+Click-to-Explain capture interaction", () => {
     expect(sentPayloads).toHaveLength(3);
     expect(sentPayloads[2]?.target.id).toBe("ttest.results.student.p");
     expect(sentPayloads[2]?.target.value).toBeCloseTo(0.02883);
+  });
+
+  it("grounds Shapiro-Wilk Normality Violation badge and Enable Mann-Whitney button on Ctrl/Cmd+Click without mutating", () => {
+    useWorkspaceStore.setState({
+      result: {
+        ...LIVE_RESULT,
+        diagnostics: {
+          ...LIVE_RESULT.diagnostics,
+          shapiro_p_min: 0.011,
+          normality_violated: true,
+          recommended_test: "mann_whitney",
+        },
+      },
+    });
+    render(<App initialEntered />);
+
+    const enableBtn = screen.getByTestId("enable-mann-whitney-button");
+    fireEvent.click(enableBtn, { ctrlKey: true });
+    expect(useWorkspaceStore.getState().options.mann_whitney).toBe(false);
+    expect(sentPayloads[0]?.target.id).toBe("ttest.option.mann_whitney");
+
+    fireEvent.click(enableBtn, { metaKey: true });
+    expect(useWorkspaceStore.getState().options.mann_whitney).toBe(false);
+    expect(sentPayloads[1]?.target.id).toBe("ttest.option.mann_whitney");
+
+    const badgeText = screen.getByText(/Normality Violation \(Shapiro-Wilk/i);
+    fireEvent.click(badgeText, { ctrlKey: true });
+    expect(sentPayloads[2]?.target.id).toBe("ttest.assumptions.shapiro.badge");
   });
 });

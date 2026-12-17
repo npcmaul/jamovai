@@ -189,6 +189,7 @@ export interface IndependentTTestOptions {
   shapiro_wilk: boolean;
   cohens_d: boolean;
   boxplot: boolean;
+  mann_whitney: boolean;
 }
 
 export interface IndependentTTestRequest {
@@ -200,16 +201,17 @@ export interface IndependentTTestRequest {
 }
 
 export interface TTestRow {
-  test_key: "student" | "welch";
+  test_key: "student" | "welch" | "mann_whitney";
   test_name: string;
   statistic: number;
-  df: number;
+  df: number | null;
   p_value: number;
   mean_diff: number;
-  se_diff: number;
-  ci_low: number;
-  ci_high: number;
+  se_diff: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
   cohens_d: number | null;
+  rank_biserial_r?: number | null;
 }
 
 export interface LeveneResult {
@@ -277,7 +279,7 @@ export interface DiagnosticsResult {
   equal_variance_violated: boolean | null;
   shapiro_p_min: number | null;
   normality_violated: boolean | null;
-  recommended_test: "student" | "welch" | null;
+  recommended_test: "student" | "welch" | "mann_whitney" | null;
 }
 
 export interface AnalysisMetadata {

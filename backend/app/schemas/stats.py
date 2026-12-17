@@ -14,6 +14,7 @@ class IndependentTTestOptions(BaseModel):
     shapiro_wilk: bool = True
     cohens_d: bool = True
     boxplot: bool = False
+    mann_whitney: bool = False
 
 
 class IndependentTTestRequest(BaseModel):
@@ -29,16 +30,17 @@ class IndependentTTestRequest(BaseModel):
 class TTestRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    test_key: Literal["student", "welch"]
+    test_key: Literal["student", "welch", "mann_whitney"]
     test_name: str
     statistic: float
-    df: float
+    df: float | None = None
     p_value: float
     mean_diff: float
-    se_diff: float
-    ci_low: float
-    ci_high: float
+    se_diff: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
     cohens_d: float | None = None
+    rank_biserial_r: float | None = None
 
 
 class LeveneResult(BaseModel):
@@ -122,7 +124,7 @@ class DiagnosticsResult(BaseModel):
     equal_variance_violated: bool | None = None
     shapiro_p_min: float | None = None
     normality_violated: bool | None = None
-    recommended_test: Literal["student", "welch"] | None = None
+    recommended_test: Literal["student", "welch", "mann_whitney"] | None = None
 
 
 class AnalysisMetadata(BaseModel):

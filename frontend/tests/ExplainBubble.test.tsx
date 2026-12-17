@@ -31,6 +31,7 @@ const SAMPLE_RESULT: IndependentTTestResponse = {
       shapiro_wilk: true,
       cohens_d: true,
       boxplot: false,
+      mann_whitney: false,
     },
   },
   ttest_rows: [
