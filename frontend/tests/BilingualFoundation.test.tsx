@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { App } from "../src/App";
@@ -177,7 +177,8 @@ describe("S4.2.a Bilingual EN/ID Foundation", () => {
     expect(screen.getByRole("heading", { name: "Display Settings" })).toBeInTheDocument();
   });
 
-  it("auto re-explains open ExplainBubble on EN/ID toggle, preserves ELI5 depth, shows ID offline note, and passes language to voice", () => {
+  it("auto re-explains open ExplainBubble on EN/ID toggle, preserves ELI5 depth, shows ID offline note, and passes language to voice", async () => {
+    const user = userEvent.setup();
     useWorkspaceStore.setState({
       activeDatasetId: "study_scores",
       result: SAMPLE_RESULT,
@@ -226,7 +227,11 @@ describe("S4.2.a Bilingual EN/ID Foundation", () => {
     fireEvent.click(screen.getByRole("button", { name: /Read explanation aloud/i }));
     expect(useExplainStore.getState().bubbleVoiceEnabled).toBe(true);
 
-    fireEvent.click(screen.getByTestId("language-toggle"));
+    const toggleIcon = screen.getByTestId("language-toggle").querySelector("svg");
+    expect(toggleIcon).not.toBeNull();
+    await user.click(toggleIcon!);
+    expect(useExplainStore.getState().isOpen).toBe(true);
+    expect(screen.getByTestId("explain-bubble")).toBeInTheDocument();
     expect(cancelSpy).toHaveBeenCalled();
     expect(mockPlayer.stopAll).toHaveBeenCalled();
     expect(useExplainStore.getState().bubbleVoiceEnabled).toBe(false);
@@ -295,9 +300,15 @@ describe("S4.2.a Bilingual EN/ID Foundation", () => {
     });
     expect(screen.queryByTestId("explain-offline-lang-note")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("language-toggle"));
+    await user.click(within(screen.getByTestId("language-toggle")).getByText("EN"));
+    expect(useExplainStore.getState().isOpen).toBe(true);
+    expect(screen.getByTestId("explain-bubble")).toBeInTheDocument();
     expect(sentExplains).toHaveLength(6);
     expect(sentExplains[5]?.language).toBe("en");
     expect(sentExplains[5]?.previous_explanation).toBeNull();
+
+    await user.click(screen.getByRole("heading", { name: "JamovAI" }));
+    expect(useExplainStore.getState().isOpen).toBe(false);
+    expect(screen.queryByTestId("explain-bubble")).not.toBeInTheDocument();
   });
 });

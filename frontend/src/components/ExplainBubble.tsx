@@ -112,7 +112,12 @@ export function ExplainBubble() {
 
   const dismiss = useDismiss(context, {
     escapeKey: true,
-    outsidePress: (event) => !(event.ctrlKey || event.metaKey),
+    outsidePress: (event) =>
+      !(event.ctrlKey || event.metaKey) &&
+      !(
+        event.target instanceof Element &&
+        event.target.closest('[data-testid="language-toggle"]')
+      ),
   });
   const { getFloatingProps } = useInteractions([dismiss]);
 
