@@ -26,6 +26,7 @@ const BOXPLOT_RESULT: IndependentTTestResponse = {
       shapiro_wilk: true,
       cohens_d: true,
       boxplot: true,
+      mann_whitney: false,
     },
   },
   ttest_rows: [

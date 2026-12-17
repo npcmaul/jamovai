@@ -576,6 +576,7 @@ describe("Contingency Tables workspace slice (S3.6.b & S3.6.c)", () => {
           shapiro_wilk: true,
           cohens_d: true,
           boxplot: true,
+          mann_whitney: false,
         },
       },
       ttest_rows: [],

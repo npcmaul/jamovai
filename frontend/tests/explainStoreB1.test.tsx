@@ -198,6 +198,7 @@ describe("Slice 1.5 frontend regressions (B1 stale-frame/reconnect, N2 Shapiro h
           shapiro_wilk: true,
           cohens_d: true,
           boxplot: false,
+          mann_whitney: false,
         },
       },
       ttest_rows: [],

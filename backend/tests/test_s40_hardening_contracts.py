@@ -81,7 +81,7 @@ KNOWN_DYNAMIC_PATTERNS = {
     "DescriptivesPane.tsx": {"id"},
     "OneSampleTTestPane.tsx": {"id"},
     "OptionCheckboxGroup.tsx": {"item.explainId"},
-    "ResultsPane.tsx": {"tId", "dfId", "pId", "dId"},
+    "ResultsPane.tsx": {"statId", "dfId", "pId", "diffId", "ciId", "effectId", "explainId"},
 }
 EXPANDED_DYNAMIC_IDS = {
     *(
@@ -114,6 +114,10 @@ EXPANDED_DYNAMIC_IDS = {
         for stat in ("t", "df", "p", "cohens_d")
     ),
     *(
+        f"ttest.results.mann_whitney.{stat}"
+        for stat in ("u", "p", "hl_diff", "ci", "rank_biserial_r")
+    ),
+    *(
         f"chi_square.results.{metric}"
         for metric in ("observed", "expected", "row_percent", "col_percent", "total_percent")
     ),
@@ -142,6 +146,12 @@ def _make_payload(test_id: str, target_id: str) -> ExplainContextPayload:
             welch_df=33.83,
             welch_p=0.031,
             cohens_d=-0.65,
+            mann_whitney_u=195.5,
+            mann_whitney_p=0.058,
+            mann_whitney_hl_diff=-6.1,
+            mann_whitney_ci_low=-12.6,
+            mann_whitney_ci_high=0.2,
+            rank_biserial_r=-0.321,
         )
         extra["diagnostics"] = ExplainDiagnosticsSummary(
             levene_p=0.008,
@@ -293,6 +303,9 @@ def test_all_frontend_explain_ids_resolve_to_dedicated_fallbacks() -> None:
     emitted = _collect_frontend_explain_ids()
     assert "anova.results.welch.df1" in emitted
     assert "anova.assumptions.shapiro.group" in emitted
+    assert "ttest.option.mann_whitney" in emitted
+    assert "ttest.assumptions.shapiro.badge" in emitted
+    assert "ttest.results.mann_whitney.rank_biserial_r" in emitted
     assert "chi_square.control.rows" in emitted
     assert "chi_square.control.columns" in emitted
 
@@ -351,13 +364,18 @@ def test_constant_decimal_samples_prevent_float64_rounding_dust(tmp_path: Path) 
                 shapiro_wilk=True,
                 cohens_d=True,
                 boxplot=True,
+                mann_whitney=True,
             ),
         ),
     )
-    assert [row.statistic for row in equal_ind_res.ttest_rows] == [0.0, 0.0]
-    assert [row.p_value for row in equal_ind_res.ttest_rows] == [1.0, 1.0]
-    assert [row.se_diff for row in equal_ind_res.ttest_rows] == [0.0, 0.0]
-    assert [row.cohens_d for row in equal_ind_res.ttest_rows] == [0.0, 0.0]
+    assert [row.statistic for row in equal_ind_res.ttest_rows] == [0.0, 0.0, 4.5]
+    assert [row.p_value for row in equal_ind_res.ttest_rows] == [1.0, 1.0, 1.0]
+    assert [row.se_diff for row in equal_ind_res.ttest_rows] == [0.0, 0.0, None]
+    assert [row.cohens_d for row in equal_ind_res.ttest_rows] == [0.0, 0.0, None]
+    assert equal_ind_res.ttest_rows[2].mean_diff == 0.0
+    assert equal_ind_res.ttest_rows[2].ci_low is None
+    assert equal_ind_res.ttest_rows[2].ci_high is None
+    assert equal_ind_res.ttest_rows[2].rank_biserial_r == 0.0
     assert [d.sd for d in equal_ind_res.descriptives] == [0.0, 0.0]
     assert equal_ind_res.assumptions.levene is not None
     assert equal_ind_res.assumptions.levene.p_value == 1.0
@@ -369,6 +387,8 @@ def test_constant_decimal_samples_prevent_float64_rounding_dust(tmp_path: Path) 
     ind_out = _run_syntax(equal_ind_res.python_syntax, equal_ind_path)
     assert "Student's t: t=0.000, df=4, p=1.00000" in ind_out
     assert "Welch's t: t=0.000, df=4.00, p=1.00000" in ind_out
+    assert "Mann-Whitney U: U=4.5, p=1.00000, HL=0.000, 95% CI=NA" in ind_out
+    assert "Rank-Biserial r: 0.000" in ind_out
 
     unequal_ind_csv = (
         "score,grp\n"
@@ -376,6 +396,26 @@ def test_constant_decimal_samples_prevent_float64_rounding_dust(tmp_path: Path) 
         "0.2,B\n0.2,B\n0.2,B\n"
     )
     unequal_ind_ds = parse_csv_bytes(unequal_ind_csv.encode("utf-8"), "ind_neq", "ind_neq.csv")
+    unequal_mw_res = engine.run_independent_ttest(
+        unequal_ind_ds,
+        IndependentTTestRequest(
+            dataset_id="ind_neq",
+            dependent_var="score",
+            grouping_var="grp",
+            options=IndependentTTestOptions(
+                student_t=False,
+                welch_t=False,
+                cohens_d=True,
+                mann_whitney=True,
+            ),
+        ),
+    )
+    mw_neq = unequal_mw_res.ttest_rows[0]
+    assert mw_neq.test_key == "mann_whitney"
+    assert mw_neq.statistic == 0.0
+    assert np.isfinite(mw_neq.p_value)
+    assert mw_neq.mean_diff == pytest.approx(-0.1)
+    assert mw_neq.rank_biserial_r == -1.0
     with pytest.raises(ValueError, match="zero variance"):
         engine.run_independent_ttest(
             unequal_ind_ds,

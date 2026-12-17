@@ -24,6 +24,7 @@ const MOCK_RESULT: IndependentTTestResponse = {
       shapiro_wilk: true,
       cohens_d: true,
       boxplot: false,
+      mann_whitney: false,
     },
   },
   ttest_rows: [
@@ -238,5 +239,60 @@ describe("contextAssembler privacy, universal targeting, and grounding", () => {
       label: "Median",
       parent_component: "Group Descriptives",
     });
+  });
+
+  it("extracts Mann-Whitney summary fields without polluting cohens_d or leaking raw rows", () => {
+    const withMw: IndependentTTestResponse = {
+      ...MOCK_RESULT,
+      analysis: {
+        ...MOCK_RESULT.analysis,
+        options: { ...MOCK_RESULT.analysis.options, mann_whitney: true },
+      },
+      ttest_rows: [
+        ...MOCK_RESULT.ttest_rows,
+        {
+          test_key: "mann_whitney",
+          test_name: "Mann-Whitney U",
+          statistic: 195.5,
+          df: null,
+          p_value: 0.05781,
+          mean_diff: -6.1,
+          se_diff: null,
+          ci_low: -12.6,
+          ci_high: 0.2,
+          cohens_d: null,
+          rank_biserial_r: -0.3212,
+        },
+      ],
+      diagnostics: {
+        ...MOCK_RESULT.diagnostics,
+        shapiro_p_min: 0.012,
+        normality_violated: true,
+        recommended_test: "mann_whitney",
+      },
+    };
+    const payload = assembleExplainPayload(
+      {
+        id: "ttest.results.mann_whitney.rank_biserial_r",
+        kind: "table_cell",
+        label: "Mann-Whitney U Rank-Biserial r",
+        value: -0.3212,
+        parent_component: "Independent Samples T-Test Results Table",
+      },
+      {
+        activeDatasetId: "study_scores",
+        result: withMw,
+        options: withMw.analysis.options,
+      },
+    );
+    expect(payload.diagnostics?.recommended_test).toBe("mann_whitney");
+    expect(payload.results_summary?.cohens_d).toBeCloseTo(-0.6514);
+    expect(payload.results_summary?.mann_whitney_u).toBeCloseTo(195.5);
+    expect(payload.results_summary?.mann_whitney_p).toBeCloseTo(0.05781);
+    expect(payload.results_summary?.mann_whitney_hl_diff).toBeCloseTo(-6.1);
+    expect(payload.results_summary?.mann_whitney_ci_low).toBeCloseTo(-12.6);
+    expect(payload.results_summary?.mann_whitney_ci_high).toBeCloseTo(0.2);
+    expect(payload.results_summary?.rank_biserial_r).toBeCloseTo(-0.3212);
+    expect(JSON.stringify(payload)).not.toContain("previewRows");
   });
 });

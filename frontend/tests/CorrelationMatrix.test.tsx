@@ -439,6 +439,7 @@ describe("Correlation Matrix workspace slice (S3.5.b)", () => {
           shapiro_wilk: true,
           cohens_d: true,
           boxplot: true,
+          mann_whitney: false,
         },
       },
       ttest_rows: [],

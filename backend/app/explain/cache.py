@@ -39,6 +39,10 @@ SEED_STATIC_CONCEPTS: dict[str, str] = {
         "units of their pooled standard deviation. Values around 0.2 are considered small, 0.5 "
         "medium, and 0.8 or larger are large practical differences."
     ),
+    "ttest.option.mann_whitney": (
+        "Mann-Whitney U is the non-parametric rank alternative to the two-sample t-test. It ranks "
+        "both groups and is preferred when normality fails or outliers skew means."
+    ),
     "ttest.results.student.t": (
         "Student's t-statistic is the ratio of the difference between group means to the pooled "
         "standard error of that difference. Larger absolute values mean the observed gap stands "
@@ -79,6 +83,26 @@ SEED_STATIC_CONCEPTS: dict[str, str] = {
         "groups. Reading it alongside Welch's p-value helps separate practical importance from "
         "statistical significance."
     ),
+    "ttest.results.mann_whitney.u": (
+        "Mann-Whitney U summarizes rank dominance between two groups as the smaller of U1 and "
+        "U2; smaller values relative to half the pair count signal stronger separation."
+    ),
+    "ttest.results.mann_whitney.p": (
+        "Mann-Whitney p-value gives the two-sided probability of a rank shift this extreme under "
+        "identical distributions; values below 0.05 indicate a systematic group shift."
+    ),
+    "ttest.results.mann_whitney.hl_diff": (
+        "Hodges-Lehmann shift estimates the median of all pairwise differences between group one "
+        "and group two, staying robust against outliers and skewed data."
+    ),
+    "ttest.results.mann_whitney.ci": (
+        "The Mann-Whitney 95% confidence interval gives the distribution-free range of plausible "
+        "values for the Hodges-Lehmann median shift between the two groups."
+    ),
+    "ttest.results.mann_whitney.rank_biserial_r": (
+        "Rank-Biserial r is the Mann-Whitney effect size (-1 to +1, signed group one minus two); "
+        "values around 0.1 are small, 0.3 medium, and 0.5 or larger are large."
+    ),
     "ttest.assumptions.levene.p": (
         "Levene's p-value tests the null hypothesis that both groups have equal population "
         "variances. When this p-value falls below 0.05, equal variance is violated and Welch's "
@@ -93,6 +117,10 @@ SEED_STATIC_CONCEPTS: dict[str, str] = {
         "The Shapiro-Wilk p-value tests whether the within-group residuals or individual group "
         "scores depart significantly from a normal distribution. A p-value of 0.05 or higher "
         "indicates that normality is plausible for the t-test."
+    ),
+    "ttest.assumptions.shapiro.badge": (
+        "Summarizes the Shapiro-Wilk normality check at 0.05. When normality is violated, check "
+        "Mann-Whitney U to confirm your result without assuming bell-shaped data."
     ),
     "ttest.option.boxplot": (
         "Toggling the boxplot option draws a side-by-side distribution chart of each group's "

@@ -38,6 +38,7 @@ from app.stats.primitives import (
     canonical_group_key,
     compute_boxplot_group,
     compute_group_descriptives,
+    compute_hodges_lehmann_ci,
     compute_sample_moments,
     to_finite_float,
 )
@@ -286,6 +287,42 @@ class SciPyStatsEngine:
                 )
             )
 
+        if request.options.mann_whitney:
+            n_pairs = n1 * n2
+            if float(np.ptp(np.concatenate([g1, g2]))) == 0.0:
+                u1 = n_pairs / 2.0
+                u_stat = u1
+                mw_p = 1.0
+            else:
+                res_mw = scipy_stats.mannwhitneyu(
+                    g1, g2, alternative="two-sided", method="auto"
+                )
+                u1 = float(res_mw.statistic)
+                u_stat = float(min(u1, n_pairs - u1))
+                mw_p = float(res_mw.pvalue)
+                if not math.isfinite(mw_p):
+                    mw_p = 1.0
+            hl_diff, hl_ci_low, hl_ci_high = compute_hodges_lehmann_ci(g1, g2)
+            rank_biserial_r: float | None = None
+            if request.options.cohens_d:
+                r_val = (2.0 * u1) / n_pairs - 1.0
+                rank_biserial_r = 0.0 if r_val == 0.0 else float(r_val)
+            ttest_rows.append(
+                TTestRow(
+                    test_key="mann_whitney",
+                    test_name="Mann-Whitney U",
+                    statistic=u_stat,
+                    df=None,
+                    p_value=mw_p,
+                    mean_diff=hl_diff,
+                    se_diff=None,
+                    ci_low=hl_ci_low,
+                    ci_high=hl_ci_high,
+                    cohens_d=None,
+                    rank_biserial_r=rank_biserial_r,
+                )
+            )
+
         levene_result: LeveneResult | None = None
         if request.options.levene:
             if s1 == 0.0 and s2 == 0.0:
@@ -369,15 +406,18 @@ class SciPyStatsEngine:
         )
 
         equal_variance_violated = levene_result.violated if levene_result is not None else None
-        recommended_test: Literal["student", "welch"] | None = None
-        if equal_variance_violated is not None:
+        normality_violated = shapiro_result.violated if shapiro_result is not None else None
+        recommended_test: Literal["student", "welch", "mann_whitney"] | None = None
+        if normality_violated is True:
+            recommended_test = "mann_whitney"
+        elif equal_variance_violated is not None:
             recommended_test = "welch" if equal_variance_violated else "student"
 
         diagnostics = DiagnosticsResult(
             levene_p=levene_result.p_value if levene_result is not None else None,
             equal_variance_violated=equal_variance_violated,
             shapiro_p_min=shapiro_result.p_min if shapiro_result is not None else None,
-            normality_violated=shapiro_result.violated if shapiro_result is not None else None,
+            normality_violated=normality_violated,
             recommended_test=recommended_test,
         )
 

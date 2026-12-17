@@ -75,7 +75,7 @@ class ExplainDiagnosticsSummary(BaseModel):
     shapiro_p_min: float | None = None
     normality_violated: bool | None = None
     recommended_test: Literal[
-        "student", "welch", "fisher", "pearson_chi2", "fisher_exact"
+        "student", "welch", "mann_whitney", "fisher", "pearson_chi2", "fisher_exact"
     ] | None = None
     chi_min_expected: float | None = None
     chi_cells_below_5: int | None = None
@@ -93,6 +93,12 @@ class ExplainResultsSummary(BaseModel):
     welch_df: float | None = None
     welch_p: float | None = None
     cohens_d: float | None = None
+    mann_whitney_u: float | None = None
+    mann_whitney_p: float | None = None
+    mann_whitney_hl_diff: float | None = None
+    mann_whitney_ci_low: float | None = None
+    mann_whitney_ci_high: float | None = None
+    rank_biserial_r: float | None = None
     anova_f: float | None = None
     anova_df1: float | None = None
     anova_df2: float | None = None

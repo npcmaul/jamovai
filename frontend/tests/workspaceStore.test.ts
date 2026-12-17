@@ -21,6 +21,7 @@ function makeTTestResponse(cohensD: number | null, computeMs: number): Independe
         shapiro_wilk: true,
         cohens_d: cohensD !== null,
         boxplot: false,
+        mann_whitney: false,
       },
     },
     ttest_rows: [

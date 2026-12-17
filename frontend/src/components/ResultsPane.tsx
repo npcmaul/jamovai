@@ -18,10 +18,70 @@ export function formatNum(value: number, digits = 3): string {
   return value.toFixed(digits);
 }
 
+function cellEx(
+  id: string | undefined,
+  label: string,
+  value: string,
+  activeId: string | null,
+) {
+  if (!id) return {};
+  return {
+    "data-explain-kind": "table_cell" as const,
+    "data-explain-label": label,
+    "data-explain-parent": "Independent Samples T-Test Results Table",
+    "data-explain-value": value,
+    "data-explain-active": activeId === id ? ("true" as const) : undefined,
+  };
+}
+
+function AssumptionStatusBadge({
+  explainId,
+  label,
+  value,
+  parent,
+  violated,
+  activeId,
+  text,
+}: {
+  explainId: string;
+  label: string;
+  value: number;
+  parent: string;
+  violated: boolean;
+  activeId: string | null;
+  text: string;
+}) {
+  const tone = violated ? "warn" : "ok";
+  return (
+    <span
+      data-explain-id={explainId}
+      data-explain-kind="diagnostic_badge"
+      data-explain-label={label}
+      data-explain-parent={parent}
+      data-explain-value={String(value)}
+      data-explain-active={activeId === explainId ? "true" : undefined}
+      style={{
+        backgroundColor: `var(--${tone}-bg)`,
+        borderColor: `var(--${tone}-border)`,
+        color: `var(--${tone}-ink)`,
+      }}
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] ${violated ? "font-semibold" : "font-medium"}`}
+    >
+      {violated ? (
+        <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3 w-3" />
+      ) : (
+        <CheckCircle2 style={{ color: "var(--ok-border)" }} className="h-3 w-3" />
+      )}
+      {text}
+    </span>
+  );
+}
+
 export function ResultsPane() {
   const result = useWorkspaceStore((s) => s.result);
   const columns = useWorkspaceStore((s) => s.columns);
   const options = useWorkspaceStore((s) => s.options);
+  const toggleOption = useWorkspaceStore((s) => s.toggleOption);
   const isAnalyzing = useWorkspaceStore((s) => s.isAnalyzing);
   const analyzeError = useWorkspaceStore((s) => s.analyzeError);
   const activeTarget = useExplainStore((s) => s.activeTarget);
@@ -73,6 +133,12 @@ export function ResultsPane() {
   const grpCol = columns.find((col) => col.name === analysis.grouping_var) ?? null;
   const showCohensD = analysis.options.cohens_d;
   const varianceViolated = diagnostics.equal_variance_violated === true;
+  const normalityViolated = diagnostics.normality_violated === true;
+  const hasMannWhitney = ttest_rows.some((row) => row.test_key === "mann_whitney");
+  const hasParametric = ttest_rows.some((row) => row.test_key !== "mann_whitney");
+  const hasSmallMwCi = ttest_rows.some(
+    (row) => row.test_key === "mann_whitney" && row.ci_low === null,
+  );
   const contrastLabel =
     analysis.group_order.length === 2
       ? `${formatGroupDisplay(analysis.group_order[0]!, grpCol)} − ${formatGroupDisplay(analysis.group_order[1]!, grpCol)}`
@@ -142,6 +208,47 @@ export function ResultsPane() {
             </div>
           )}
 
+          {normalityViolated && (
+            <div
+              role="status"
+              data-explain-id="ttest.assumptions.shapiro.badge"
+              data-explain-kind="diagnostic_badge"
+              data-explain-label="Normality Violation Badge (Shapiro-Wilk)"
+              data-explain-parent="Independent Samples T-Test Header"
+              data-explain-value={String(diagnostics.shapiro_p_min ?? "")}
+              data-explain-active={activeExplainId === "ttest.assumptions.shapiro.badge" ? "true" : undefined}
+              style={{ backgroundColor: "var(--warn-bg)", borderColor: "var(--warn-border)", color: "var(--warn-ink)" }}
+              className="inline-flex flex-wrap items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
+            >
+              <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3.5 w-3.5" />
+              <span>
+                Normality Violation (Shapiro-Wilk p = {formatPValue(diagnostics.shapiro_p_min ?? 0)})
+                — prefer Mann-Whitney U
+              </span>
+              {!options.mann_whitney && (
+                <button
+                  type="button"
+                  data-testid="enable-mann-whitney-button"
+                  data-explain-id="ttest.option.mann_whitney"
+                  data-explain-kind="option_control"
+                  data-explain-label="Enable Mann-Whitney U"
+                  data-explain-parent="Independent Samples T-Test Header"
+                  data-explain-value={String(options.mann_whitney)}
+                  data-explain-active={activeExplainId === "ttest.option.mann_whitney" ? "true" : undefined}
+                  onClick={(e) => {
+                    if (!e.ctrlKey && !e.metaKey && !useWorkspaceStore.getState().options.mann_whitney) {
+                      toggleOption("mann_whitney");
+                    }
+                  }}
+                  style={{ backgroundColor: "var(--accent-indigo)", color: "var(--accent-fg)" }}
+                  className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition hover:opacity-90"
+                >
+                  Enable Mann-Whitney U
+                </button>
+              )}
+            </div>
+          )}
+
           <SyntaxPreviewButton
             isOpen={isSyntaxOpen}
             onToggle={() => setIsSyntaxOpen((prev) => !prev)}
@@ -157,15 +264,17 @@ export function ResultsPane() {
           <h3 className="text-sm font-semibold">Independent Samples T-Test</h3>
           {contrastLabel && (
             <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-              Mean difference = {contrastLabel}
+              {hasMannWhitney
+                ? `Difference = ${contrastLabel} (mean difference for t-tests; Hodges-Lehmann shift for Mann-Whitney U)`
+                : `Mean difference = ${contrastLabel}`}
             </p>
           )}
         </div>
 
         {ttest_rows.length === 0 ? (
           <p style={{ color: "var(--ink-muted)" }} className="py-2 text-xs italic">
-            Enable Student&apos;s t or Welch&apos;s t in the left control panel to display test
-            statistics.
+            Enable Student&apos;s t, Welch&apos;s t, or Mann-Whitney U in the left control panel to
+            display test statistics.
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -173,40 +282,44 @@ export function ResultsPane() {
               <thead>
                 <tr>
                   <th>Test</th>
-                  <th>Statistic (t)</th>
+                  <th>{hasMannWhitney ? (hasParametric ? "Statistic (t / U)" : "Statistic (U)") : "Statistic (t)"}</th>
                   <th>df</th>
                   <th>p</th>
-                  <th>Mean diff</th>
+                  <th>{hasMannWhitney ? (hasParametric ? "Difference" : "Hodges-Lehmann Δ") : "Mean diff"}</th>
                   <th>SE diff</th>
                   <th>95% CI</th>
-                  {showCohensD && <th>Cohen&apos;s d</th>}
+                  {showCohensD && (
+                    <th>{hasMannWhitney ? (hasParametric ? "Effect Size" : "Rank-Biserial r") : "Cohen's d"}</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {ttest_rows.map((row) => {
-                  const isRecommendedWelch = varianceViolated && row.test_key === "welch";
-                  const tId = `ttest.results.${row.test_key}.t`;
-                  const dfId = `ttest.results.${row.test_key}.df`;
+                  const isMw = row.test_key === "mann_whitney";
+                  const isRecommended =
+                    diagnostics.recommended_test === row.test_key &&
+                    (varianceViolated || normalityViolated);
+                  const statId = isMw ? "ttest.results.mann_whitney.u" : `ttest.results.${row.test_key}.t`;
+                  const dfId = isMw ? undefined : `ttest.results.${row.test_key}.df`;
                   const pId = `ttest.results.${row.test_key}.p`;
-                  const dId = `ttest.results.${row.test_key}.cohens_d`;
+                  const diffId = isMw ? "ttest.results.mann_whitney.hl_diff" : undefined;
+                  const ciId = isMw ? "ttest.results.mann_whitney.ci" : undefined;
+                  const effectId = isMw
+                    ? "ttest.results.mann_whitney.rank_biserial_r"
+                    : `ttest.results.${row.test_key}.cohens_d`;
+                  const ciText =
+                    row.ci_low !== null && row.ci_high !== null
+                      ? `[${formatNum(row.ci_low, 2)}, ${formatNum(row.ci_high, 2)}]`
+                      : null;
+                  const effectVal = isMw ? (row.rank_biserial_r ?? null) : row.cohens_d;
                   return (
-                    <tr
-                      key={row.test_key}
-                      style={
-                        isRecommendedWelch
-                          ? { backgroundColor: "var(--warn-bg)" }
-                          : undefined
-                      }
-                    >
+                    <tr key={row.test_key} style={isRecommended ? { backgroundColor: "var(--warn-bg)" } : undefined}>
                       <td>
                         <span className="inline-flex items-center gap-1.5">
                           <span>{row.test_name}</span>
-                          {isRecommendedWelch && (
+                          {isRecommended && (
                             <span
-                              style={{
-                                backgroundColor: "var(--accent-soft)",
-                                color: "var(--accent-soft-ink)",
-                              }}
+                              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" }}
                               className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
                             >
                               Recommended
@@ -214,54 +327,30 @@ export function ResultsPane() {
                           )}
                         </span>
                       </td>
-                      <td
-                        data-explain-id={tId}
-                        data-explain-kind="table_cell"
-                        data-explain-label={`${row.test_name} statistic`}
-                        data-explain-parent="Independent Samples T-Test Results Table"
-                        data-explain-value={String(row.statistic)}
-                        data-explain-active={activeExplainId === tId ? "true" : undefined}
-                      >
-                        {formatNum(row.statistic, 3)}
+                      <td data-explain-id={statId} {...cellEx(statId, `${row.test_name} statistic`, String(row.statistic), activeExplainId)}>
+                        {formatNum(row.statistic, isMw ? 1 : 3)}
                       </td>
-                      <td
-                        data-explain-id={dfId}
-                        data-explain-kind="table_cell"
-                        data-explain-label={`${row.test_name} degrees of freedom`}
-                        data-explain-parent="Independent Samples T-Test Results Table"
-                        data-explain-value={String(row.df)}
-                        data-explain-active={activeExplainId === dfId ? "true" : undefined}
-                      >
-                        {row.test_key === "student"
-                          ? formatNum(row.df, 0)
-                          : formatNum(row.df, 2)}
+                      <td data-explain-id={dfId} {...cellEx(dfId, `${row.test_name} degrees of freedom`, String(row.df ?? ""), activeExplainId)}>
+                        {row.df !== null ? formatNum(row.df, row.test_key === "student" ? 0 : 2) : "—"}
                       </td>
-                      <td
-                        data-explain-id={pId}
-                        data-explain-kind="table_cell"
-                        data-explain-label={`${row.test_name} p-value`}
-                        data-explain-parent="Independent Samples T-Test Results Table"
-                        data-explain-value={String(row.p_value)}
-                        data-explain-active={activeExplainId === pId ? "true" : undefined}
-                        className={row.p_value < 0.05 ? "font-semibold" : undefined}
-                      >
+                      <td data-explain-id={pId} {...cellEx(pId, `${row.test_name} p-value`, String(row.p_value), activeExplainId)} className={row.p_value < 0.05 ? "font-semibold" : undefined}>
                         {formatPValue(row.p_value)}
                       </td>
-                      <td>{formatNum(row.mean_diff, 3)}</td>
-                      <td>{formatNum(row.se_diff, 3)}</td>
-                      <td>
-                        [{formatNum(row.ci_low, 2)}, {formatNum(row.ci_high, 2)}]
+                      <td data-explain-id={diffId} {...cellEx(diffId, "Hodges-Lehmann location shift", String(row.mean_diff), activeExplainId)}>
+                        {formatNum(row.mean_diff, 3)}
+                      </td>
+                      <td>{row.se_diff !== null ? formatNum(row.se_diff, 3) : "—"}</td>
+                      <td data-explain-id={ciId} {...cellEx(ciId, "Mann-Whitney 95% confidence interval", ciText ?? "", activeExplainId)}>
+                        {ciText ?? "—"}
                       </td>
                       {showCohensD && (
                         <td
-                          data-explain-id={dId}
-                          data-explain-kind="table_cell"
-                          data-explain-label={`${row.test_name} Cohen's d`}
-                          data-explain-parent="Independent Samples T-Test Results Table"
-                          data-explain-value={row.cohens_d !== null ? String(row.cohens_d) : ""}
-                          data-explain-active={activeExplainId === dId ? "true" : undefined}
+                          data-explain-id={effectId}
+                          {...cellEx(effectId, isMw ? "Mann-Whitney U Rank-Biserial r" : `${row.test_name} Cohen's d`, effectVal !== null ? String(effectVal) : "", activeExplainId)}
                         >
-                          {row.cohens_d !== null ? formatNum(row.cohens_d, 3) : "—"}
+                          {effectVal === null ? "—" : hasMannWhitney && hasParametric ? (
+                            isMw ? <>r<sub>rb</sub> = {formatNum(effectVal, 3)}</> : `d = ${formatNum(effectVal, 3)}`
+                          ) : formatNum(effectVal, 3)}
                         </td>
                       )}
                     </tr>
@@ -270,6 +359,12 @@ export function ResultsPane() {
               </tbody>
             </table>
           </div>
+        )}
+        {hasMannWhitney && (
+          <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
+            Note. Mann-Whitney U reports the Hodges-Lehmann location shift, distribution-free 95%
+            CI{hasSmallMwCi ? " (unavailable for very small groups)" : ""}, and Rank-Biserial r.
+          </p>
         )}
       </section>
 
@@ -287,47 +382,23 @@ export function ResultsPane() {
                 <h4 style={{ color: "var(--ink-secondary)" }} className="text-xs font-semibold">
                   Homogeneity of Variances Test (Levene&apos;s, center = mean)
                 </h4>
-                {assumptions.levene.violated ? (
-                  <span
-                    data-explain-id="ttest.assumptions.levene.badge"
-                    data-explain-kind="diagnostic_badge"
-                    data-explain-label="Variance Violation Badge (Levene's Test)"
-                    data-explain-parent="Homogeneity of Variances Table"
-                    data-explain-value={String(assumptions.levene.p_value)}
-                    data-explain-active={
-                      activeExplainId === "ttest.assumptions.levene.badge" ? "true" : undefined
-                    }
-                    style={{
-                      backgroundColor: "var(--warn-bg)",
-                      borderColor: "var(--warn-border)",
-                      color: "var(--warn-ink)",
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
-                  >
-                    <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3 w-3" />
-                    Variance Violation — Use Welch&apos;s t
-                  </span>
-                ) : (
-                  <span
-                    data-explain-id="ttest.assumptions.levene.badge"
-                    data-explain-kind="diagnostic_badge"
-                    data-explain-label="Homogeneity Status Badge (Levene's Test)"
-                    data-explain-parent="Homogeneity of Variances Table"
-                    data-explain-value={String(assumptions.levene.p_value)}
-                    data-explain-active={
-                      activeExplainId === "ttest.assumptions.levene.badge" ? "true" : undefined
-                    }
-                    style={{
-                      backgroundColor: "var(--ok-bg)",
-                      borderColor: "var(--ok-border)",
-                      color: "var(--ok-ink)",
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-                  >
-                    <CheckCircle2 style={{ color: "var(--ok-border)" }} className="h-3 w-3" />
-                    Equal variances plausible
-                  </span>
-                )}
+                <AssumptionStatusBadge
+                  explainId="ttest.assumptions.levene.badge"
+                  label={
+                    assumptions.levene.violated
+                      ? "Variance Violation Badge (Levene's Test)"
+                      : "Homogeneity Status Badge (Levene's Test)"
+                  }
+                  value={assumptions.levene.p_value}
+                  parent="Homogeneity of Variances Table"
+                  violated={assumptions.levene.violated}
+                  activeId={activeExplainId}
+                  text={
+                    assumptions.levene.violated
+                      ? "Variance Violation — Use Welch's t"
+                      : "Equal variances plausible"
+                  }
+                />
               </div>
 
               <div className="overflow-x-auto">
@@ -386,31 +457,23 @@ export function ResultsPane() {
                 <h4 style={{ color: "var(--ink-secondary)" }} className="text-xs font-semibold">
                   Normality Test (Shapiro-Wilk)
                 </h4>
-                {assumptions.shapiro_wilk.violated ? (
-                  <span
-                    style={{
-                      backgroundColor: "var(--warn-bg)",
-                      borderColor: "var(--warn-border)",
-                      color: "var(--warn-ink)",
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
-                  >
-                    <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3 w-3" />
-                    Normality departure detected
-                  </span>
-                ) : (
-                  <span
-                    style={{
-                      backgroundColor: "var(--ok-bg)",
-                      borderColor: "var(--ok-border)",
-                      color: "var(--ok-ink)",
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-                  >
-                    <CheckCircle2 style={{ color: "var(--ok-border)" }} className="h-3 w-3" />
-                    Normality plausible (p &ge; .05)
-                  </span>
-                )}
+                <AssumptionStatusBadge
+                  explainId="ttest.assumptions.shapiro.badge"
+                  label={
+                    assumptions.shapiro_wilk.violated
+                      ? "Normality Departure Badge (Shapiro-Wilk)"
+                      : "Normality Status Badge (Shapiro-Wilk)"
+                  }
+                  value={assumptions.shapiro_wilk.p_min}
+                  parent="Normality Test Table"
+                  violated={assumptions.shapiro_wilk.violated}
+                  activeId={activeExplainId}
+                  text={
+                    assumptions.shapiro_wilk.violated
+                      ? "Normality departure detected"
+                      : "Normality plausible (p ≥ .05)"
+                  }
+                />
               </div>
 
               <div className="overflow-x-auto">
