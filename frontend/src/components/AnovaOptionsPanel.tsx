@@ -1,88 +1,32 @@
+import { type TranslationKey, useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import { isNumericOutcomeColumn, type AnovaOptions } from "../types/api";
-import { OptionCheckboxGroup } from "./OptionCheckboxGroup";
+import { OptionCheckboxGroup, type OptionSpec } from "./OptionCheckboxGroup";
 
-interface CheckboxSpec {
-  key: keyof AnovaOptions;
-  label: string;
-  hint: string;
-  explainId: string;
-  explainLabel?: string;
-}
+type AnovaSpec = OptionSpec<keyof AnovaOptions>;
 
-const TEST_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "fisher",
-    label: "Fisher's F",
-    hint: "Classic overall test assuming equal group spreads",
-    explainId: "anova.option.fisher",
-    explainLabel: "Fisher's F option",
-  },
-  {
-    key: "welch",
-    label: "Welch's F",
-    hint: "Robust overall test when spreads differ",
-    explainId: "anova.option.welch",
-    explainLabel: "Welch's F option",
-  },
+const TEST_CHECKBOXES: AnovaSpec[] = [
+  { key: "fisher", labelKey: "aov.fisher", hintKey: "aov.fisherHint", explainId: "anova.option.fisher", explainLabelKey: "aov.fisherOpt" },
+  { key: "welch", labelKey: "aov.welch", hintKey: "aov.welchHint", explainId: "anova.option.welch", explainLabelKey: "aov.welchOpt" },
 ];
-
-const EFFECT_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "effect_size",
-    label: "Eta squared / Omega squared",
-    hint: "How much score variation goes with group membership",
-    explainId: "anova.option.effect_size",
-    explainLabel: "Effect size option",
-  },
+const EFFECT_CHECKBOXES: AnovaSpec[] = [
+  { key: "effect_size", labelKey: "aov.effect", hintKey: "aov.effectHint", explainId: "anova.option.effect_size", explainLabelKey: "aov.effectOpt" },
 ];
-
-const ASSUMPTION_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "levene",
-    label: "Homogeneity (Levene's)",
-    hint: "Checks whether groups spread out equally",
-    explainId: "anova.option.levene",
-    explainLabel: "Levene's homogeneity option",
-  },
-  {
-    key: "shapiro_wilk",
-    label: "Normality (Shapiro-Wilk)",
-    hint: "Pooled and per-group shape check, 3 to 5000 values",
-    explainId: "anova.option.shapiro_wilk",
-    explainLabel: "Shapiro-Wilk normality option",
-  },
+const ASSUMPTION_CHECKBOXES: AnovaSpec[] = [
+  { key: "levene", labelKey: "aov.levene", hintKey: "aov.leveneHint", explainId: "anova.option.levene", explainLabelKey: "aov.leveneOpt" },
+  { key: "shapiro_wilk", labelKey: "ws.shapiroShort", hintKey: "aov.shapiroHint", explainId: "anova.option.shapiro_wilk", explainLabelKey: "aov.shapiroOpt" },
 ];
-
-const POSTHOC_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "tukey",
-    label: "Tukey HSD",
-    hint: "Adjusted pairwise checks with equal spreads",
-    explainId: "anova.option.tukey",
-    explainLabel: "Tukey HSD option",
-  },
-  {
-    key: "games_howell",
-    label: "Games-Howell",
-    hint: "Adjusted pairwise checks without equal spreads",
-    explainId: "anova.option.games_howell",
-    explainLabel: "Games-Howell option",
-  },
+const POSTHOC_CHECKBOXES: AnovaSpec[] = [
+  { key: "tukey", labelKey: "aov.tukey", hintKey: "aov.tukeyHint", explainId: "anova.option.tukey", explainLabelKey: "aov.tukeyOpt" },
+  { key: "games_howell", labelKey: "aov.gh", hintKey: "aov.ghHint", explainId: "anova.option.games_howell", explainLabelKey: "aov.ghOpt" },
 ];
-
-const PLOT_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "boxplot",
-    label: "Boxplot",
-    hint: "Spread, middle, and unusual scores per group",
-    explainId: "anova.option.boxplot",
-    explainLabel: "Boxplot option",
-  },
+const PLOT_CHECKBOXES: AnovaSpec[] = [
+  { key: "boxplot", labelKey: "ws.boxplot", hintKey: "aov.boxplotHint", explainId: "anova.option.boxplot", explainLabelKey: "ws.boxplotOpt" },
 ];
 
 export function AnovaOptionsPanel() {
+  const { t } = useT();
   const columns = useWorkspaceStore((s) => s.columns);
   const dependentVar = useWorkspaceStore((s) => s.dependentVar);
   const groupingVar = useWorkspaceStore((s) => s.groupingVar);
@@ -94,19 +38,20 @@ export function AnovaOptionsPanel() {
 
   const numericColumns = columns.filter(isNumericOutcomeColumn);
   const groupingCandidates = columns.filter((col) => col.name !== dependentVar);
+  const sectionLabel = t("aov.optSection");
 
   const renderGroup = (
-    title: string,
-    items: CheckboxSpec[],
+    titleKey: TranslationKey,
+    items: AnovaSpec[],
     accentVar: "var(--accent-indigo)" | "var(--accent)",
   ) => (
     <OptionCheckboxGroup
-      title={title}
+      titleKey={titleKey}
       items={items}
       values={options}
       onToggle={toggleOption}
       accentVar={accentVar}
-      explainParent="One-Way ANOVA Options"
+      explainParentKey="aov.optSection"
       activeExplainId={activeExplainId}
     />
   );
@@ -114,7 +59,7 @@ export function AnovaOptionsPanel() {
   return (
     <section
       data-testid="anova-options"
-      data-explain-section="One-Way ANOVA Options"
+      data-explain-section={sectionLabel}
       data-card-accent="cerulean"
       style={{
         backgroundColor: "var(--bg-control-card)",
@@ -125,37 +70,24 @@ export function AnovaOptionsPanel() {
       className="overflow-hidden rounded-xl border border-l-4 shadow-2xs"
     >
       <div
-        style={{
-          borderColor: "var(--border-hairline)",
-          backgroundColor: "var(--card-header-cerulean)",
-        }}
+        style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--card-header-cerulean)" }}
         className="border-b px-4 py-3"
       >
-        <h2
-          style={{ color: "var(--accent)" }}
-          className="text-xs font-semibold tracking-wide uppercase"
-        >
-          One-Way ANOVA
+        <h2 style={{ color: "var(--accent)" }} className="text-xs font-semibold tracking-wide uppercase">
+          {t("aov.title")}
         </h2>
         <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-          Compare one numeric score across two or more groups
+          {t("aov.optSubtitle")}
         </p>
       </div>
 
       <div className="space-y-3.5 p-4">
         <fieldset
-          style={{
-            borderColor: "var(--border-hairline)",
-            borderLeftColor: "var(--accent-indigo)",
-            backgroundColor: "var(--bg-subtle)",
-          }}
+          style={{ borderColor: "var(--border-hairline)", borderLeftColor: "var(--accent-indigo)", backgroundColor: "var(--bg-subtle)" }}
           className="space-y-3 rounded-lg border border-l-2 p-2.5"
         >
-          <legend
-            style={{ color: "var(--accent-indigo)" }}
-            className="px-1 text-[11px] font-semibold tracking-wide uppercase"
-          >
-            Variables
+          <legend style={{ color: "var(--accent-indigo)" }} className="px-1 text-[11px] font-semibold tracking-wide uppercase">
+            {t("ws.variables")}
           </legend>
 
           <div>
@@ -163,32 +95,26 @@ export function AnovaOptionsPanel() {
               htmlFor="anova-dependent-select"
               data-explain-id="anova.control.dependent"
               data-explain-kind="option_control"
-              data-explain-label="Dependent variable"
-              data-explain-parent="One-Way ANOVA Options"
+              data-explain-label={t("aov.depOptLabel")}
+              data-explain-parent={sectionLabel}
               data-explain-value={dependentVar || undefined}
               data-explain-variable={dependentVar || undefined}
-              data-explain-active={
-                activeExplainId === "anova.control.dependent" ? "true" : undefined
-              }
+              data-explain-active={activeExplainId === "anova.control.dependent" ? "true" : undefined}
               style={{ color: "var(--ink-secondary)" }}
               className="mb-1 block text-xs font-medium"
             >
-              Dependent variable (numeric)
+              {t("aov.depField")}
             </label>
             <select
               id="anova-dependent-select"
               value={dependentVar}
               onChange={(e) => setDependent(e.target.value)}
               disabled={numericColumns.length === 0}
-              style={{
-                backgroundColor: "var(--bg-control-card)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--ink-primary)",
-              }}
+              style={{ backgroundColor: "var(--bg-control-card)", borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
               className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none disabled:opacity-50"
             >
               {numericColumns.length === 0 ? (
-                <option value="">No numeric columns</option>
+                <option value="">{t("ws.noNumeric")}</option>
               ) : (
                 numericColumns.map((col) => (
                   <option key={col.name} value={col.name}>
@@ -205,36 +131,30 @@ export function AnovaOptionsPanel() {
               htmlFor="anova-grouping-select"
               data-explain-id="anova.control.grouping"
               data-explain-kind="option_control"
-              data-explain-label="Grouping variable"
-              data-explain-parent="One-Way ANOVA Options"
+              data-explain-label={t("aov.grpOptLabel")}
+              data-explain-parent={sectionLabel}
               data-explain-value={groupingVar || undefined}
-              data-explain-active={
-                activeExplainId === "anova.control.grouping" ? "true" : undefined
-              }
+              data-explain-active={activeExplainId === "anova.control.grouping" ? "true" : undefined}
               style={{ color: "var(--ink-secondary)" }}
               className="mb-1 block text-xs font-medium"
             >
-              Grouping variable (2 to 20 groups)
+              {t("aov.grpField")}
             </label>
             <select
               id="anova-grouping-select"
               value={groupingVar}
               onChange={(e) => setGrouping(e.target.value)}
               disabled={groupingCandidates.length === 0}
-              style={{
-                backgroundColor: "var(--bg-control-card)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--ink-primary)",
-              }}
+              style={{ backgroundColor: "var(--bg-control-card)", borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
               className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none disabled:opacity-50"
             >
               {groupingCandidates.length === 0 ? (
-                <option value="">No grouping columns</option>
+                <option value="">{t("ws.noGrouping")}</option>
               ) : (
                 groupingCandidates.map((col) => (
                   <option key={col.name} value={col.name}>
                     {col.name}
-                    {col.label ? ` — ${col.label}` : ""} ({col.unique_count} levels)
+                    {col.label ? ` — ${col.label}` : ""} ({t("ws.levels", { count: col.unique_count })})
                   </option>
                 ))
               )}
@@ -242,11 +162,11 @@ export function AnovaOptionsPanel() {
           </div>
         </fieldset>
 
-        {renderGroup("Overall Tests", TEST_CHECKBOXES, "var(--accent-indigo)")}
-        {renderGroup("Effect Size", EFFECT_CHECKBOXES, "var(--accent-indigo)")}
-        {renderGroup("Assumption Checks", ASSUMPTION_CHECKBOXES, "var(--accent)")}
-        {renderGroup("Post-Hoc Tests", POSTHOC_CHECKBOXES, "var(--accent-indigo)")}
-        {renderGroup("Plots", PLOT_CHECKBOXES, "var(--accent)")}
+        {renderGroup("aov.overallGroup", TEST_CHECKBOXES, "var(--accent-indigo)")}
+        {renderGroup("ws.effectSize", EFFECT_CHECKBOXES, "var(--accent-indigo)")}
+        {renderGroup("ws.assumptions", ASSUMPTION_CHECKBOXES, "var(--accent)")}
+        {renderGroup("aov.posthocGroup", POSTHOC_CHECKBOXES, "var(--accent-indigo)")}
+        {renderGroup("ws.plots", PLOT_CHECKBOXES, "var(--accent)")}
       </div>
     </section>
   );

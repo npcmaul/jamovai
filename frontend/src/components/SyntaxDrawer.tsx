@@ -1,11 +1,13 @@
 import { Check, Code2, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useT } from "../i18n";
 
 interface SyntaxDrawerProps {
   code: string;
 }
 
 export function SyntaxDrawer({ code }: SyntaxDrawerProps) {
+  const { t } = useT();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -25,8 +27,8 @@ export function SyntaxDrawer({ code }: SyntaxDrawerProps) {
 
   return (
     <section
-      data-explain-section="Python Syntax Preview"
-      aria-label="Python Syntax Preview"
+      data-explain-section={t("code.syntaxSection")}
+      aria-label={t("code.syntaxSection")}
       style={{
         backgroundColor: "var(--code-bg)",
         borderColor: "var(--code-border)",
@@ -44,7 +46,7 @@ export function SyntaxDrawer({ code }: SyntaxDrawerProps) {
         <div className="flex items-center gap-2">
           <Code2 style={{ color: "var(--accent)" }} className="h-4 w-4" />
           <h3 className="text-xs font-semibold tracking-wide uppercase">
-            Python Syntax Preview (scipy.stats + numpy)
+            {t("code.syntaxHeading")}
           </h3>
         </div>
 
@@ -61,12 +63,12 @@ export function SyntaxDrawer({ code }: SyntaxDrawerProps) {
           {copied ? (
             <>
               <Check style={{ color: "var(--ok-border)" }} className="h-3.5 w-3.5" />
-              <span>Copied</span>
+              <span>{t("code.copied")}</span>
             </>
           ) : (
             <>
               <Copy className="h-3.5 w-3.5 opacity-75" />
-              <span>Copy Python</span>
+              <span>{t("code.copyPython")}</span>
             </>
           )}
         </button>

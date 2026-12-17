@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import {
@@ -7,7 +8,12 @@ import {
   type CorrelationMethod,
   type CorrelationPair,
 } from "../types/api";
-import { AnalysisErrorAlert, AnalysisNotes, SyntaxPreviewButton } from "./AnalysisChrome";
+import {
+  AnalysisEmptyState,
+  AnalysisErrorAlert,
+  AnalysisHeader,
+  AnalysisNotes,
+} from "./AnalysisChrome";
 import { CorrelationHeatmapSVG, formatSignedFixed } from "./CorrelationHeatmapSVG";
 import { formatPValue } from "./ResultsPane";
 import { SyntaxDrawer } from "./SyntaxDrawer";
@@ -33,28 +39,36 @@ function explainCellAttrs(
   rowLabel: string,
   colLabel: string,
   renderedText: string,
+  t: ReturnType<typeof useT>["t"],
 ): { id: string; label: string; value: string | undefined } {
-  const vs = `for ${rowLabel} and ${colLabel}`;
   if (sub.kind === "n") {
-    return { id: "correlation.results.n", label: `N ${vs}`, value: pair ? String(pair.n) : undefined };
+    return {
+      id: "correlation.results.n",
+      label: t("corr.forPair", { metric: "N", row: rowLabel, col: colLabel }),
+      value: pair ? String(pair.n) : undefined,
+    };
   }
   const metric = pair && pair.n >= 2 ? pair[sub.method] : null;
   if (sub.kind === "estimate") {
     return {
       id: `correlation.results.${sub.method}`,
-      label: `${sub.label} ${vs}`,
+      label: t("corr.forPair", { metric: sub.label, row: rowLabel, col: colLabel }),
       value: metric?.estimate !== null && metric?.estimate !== undefined ? String(metric.estimate) : undefined,
     };
   }
   if (sub.kind === "p_value") {
     return {
       id: `correlation.results.${sub.method}.p`,
-      label: `${METHOD_LABEL[sub.method]} p-value ${vs}`,
+      label: t("corr.pPair", { method: METHOD_LABEL[sub.method], row: rowLabel, col: colLabel }),
       value: metric?.p_value !== null && metric?.p_value !== undefined ? String(metric.p_value) : undefined,
     };
   }
   const hasCi = metric?.ci_low !== null && metric?.ci_high !== null && metric?.ci_low !== undefined && metric?.ci_high !== undefined;
-  return { id: "correlation.results.ci", label: `95% CI ${vs}`, value: hasCi ? renderedText : undefined };
+  return {
+    id: "correlation.results.ci",
+    label: t("corr.forPair", { metric: "95% CI", row: rowLabel, col: colLabel }),
+    value: hasCi ? renderedText : undefined,
+  };
 }
 
 function renderPairValue(
@@ -79,6 +93,7 @@ function renderPairValue(
 }
 
 export function CorrelationMatrixPane() {
+  const { t } = useT();
   const result = useWorkspaceStore((s) => s.correlationResult);
   const columns = useWorkspaceStore((s) => s.columns);
   const datasets = useWorkspaceStore((s) => s.datasets);
@@ -94,33 +109,28 @@ export function CorrelationMatrixPane() {
 
   const numericColumns = columns.filter(isNumericOutcomeColumn);
   const hasStudyHabits = datasets.some((d) => d.id === "study_habits");
+  const sectionLabel = t("corr.resSection");
 
   if (error) {
-    return (
-      <AnalysisErrorAlert
-        section="Correlation Matrix Results"
-        title="Unable to compute correlation matrix"
-        message={error}
-      />
-    );
+    return <AnalysisErrorAlert section={sectionLabel} title={t("corr.errTitle")} message={error} />;
   }
 
   if (!isLoadingDataset && numericColumns.length < 2) {
     return (
       <section
         data-testid="correlation-insufficient-vars"
-        data-explain-section="Correlation Matrix Results"
+        data-explain-section={sectionLabel}
         style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--bg-subtle)", color: "var(--ink-primary)" }}
         className="space-y-3 rounded-lg border px-6 py-8 text-center"
       >
         <p style={{ color: "var(--accent)" }} className="text-[11px] font-semibold tracking-wider uppercase">
-          Correlation Matrix
+          {t("corr.title")}
         </p>
-        <h2 className="text-base font-semibold">At least 2 numeric variables required</h2>
+        <h2 className="text-base font-semibold">{t("corr.needTitle")}</h2>
         <p style={{ color: "var(--ink-muted)" }} className="mx-auto max-w-md text-xs">
-          The active dataset has {numericColumns.length} numeric{" "}
-          {numericColumns.length === 1 ? "variable" : "variables"}. Select or upload a
-          multi-numeric dataset to compute pairwise correlations.
+          {numericColumns.length === 1
+            ? t("corr.needBodyOne", { count: 1 })
+            : t("corr.needBodyMany", { count: numericColumns.length })}
         </p>
         {hasStudyHabits && (
           <button
@@ -132,7 +142,7 @@ export function CorrelationMatrixPane() {
             style={{ backgroundColor: "var(--btn-primary-bg)", color: "var(--btn-primary-fg)" }}
             className="inline-flex items-center rounded-lg px-4 py-2 text-xs font-semibold transition hover:opacity-90"
           >
-            Load Study Habits (4 numeric vars)
+            {t("corr.loadStudyHabits")}
           </button>
         )}
       </section>
@@ -141,16 +151,10 @@ export function CorrelationMatrixPane() {
 
   if (!result) {
     return (
-      <section data-explain-section="Correlation Matrix Results" className="py-12 text-center">
-        <p style={{ color: "var(--accent)" }} className="mb-2 text-[11px] font-semibold tracking-wider uppercase">
-          Results Document
-        </p>
-        <p style={{ color: "var(--ink-muted)" }} className="text-sm">
-          {isRunning || isLoadingDataset
-            ? "Computing correlation matrix..."
-            : "Select at least two numeric variables to compute a correlation matrix."}
-        </p>
-      </section>
+      <AnalysisEmptyState
+        section={sectionLabel}
+        message={isRunning || isLoadingDataset ? t("corr.running") : t("corr.empty")}
+      />
     );
   }
 
@@ -163,45 +167,37 @@ export function CorrelationMatrixPane() {
     diagnostics.min_pair_n === diagnostics.max_pair_n
       ? String(diagnostics.min_pair_n)
       : `${diagnostics.min_pair_n}-${diagnostics.max_pair_n}`;
+  const tableParent = t("corr.tableParent");
 
   const subRows: SubRow[] = [];
   for (const { key, label } of METHODS) {
     if (!opts[key]) continue;
     subRows.push({ kind: "estimate", method: key, label });
-    if (opts.report_significance) subRows.push({ kind: "p_value", method: key, label: "p-value" });
+    if (opts.report_significance) subRows.push({ kind: "p_value", method: key, label: t("corr.pRow") });
     if (key === "pearson" && opts.ci) subRows.push({ kind: "ci", method: "pearson", label: "95% CI" });
   }
   if (subRows.length > 0 && opts.report_n) subRows.push({ kind: "n", method: null, label: "N" });
 
   return (
-    <article data-testid="correlation-results" data-explain-section="Correlation Matrix Results" className="space-y-8">
-      <header style={{ borderColor: "var(--divider-workspace)" }} className="flex flex-wrap items-baseline justify-between gap-3 border-b pb-4">
-        <div>
-          <p style={{ color: "var(--accent)" }} className="mb-1 text-[11px] font-semibold tracking-wider uppercase">
-            Results
-          </p>
-          <h2 className="text-lg font-semibold tracking-tight">Correlation Matrix</h2>
-          <p style={{ color: "var(--ink-muted)" }} className="mt-0.5 text-xs">
-            {vars.length} variables · {diagnostics.pair_count} pairs · N = {nSummary}
-          </p>
-        </div>
-        <SyntaxPreviewButton
-          isOpen={isSyntaxOpen}
-          onToggle={() => setIsSyntaxOpen((open) => !open)}
-        />
-      </header>
+    <article data-testid="correlation-results" data-explain-section={sectionLabel} className="space-y-8">
+      <AnalysisHeader
+        title={t("corr.title")}
+        syntaxOpen={isSyntaxOpen}
+        onToggleSyntax={() => setIsSyntaxOpen((open) => !open)}
+        subtitle={t("corr.subtitle", { vars: vars.length, pairs: diagnostics.pair_count, n: nSummary })}
+      />
 
       {isSyntaxOpen && <SyntaxDrawer code={result.python_syntax} />}
 
       {subRows.length > 0 && (
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Correlation Matrix</h3>
+          <h3 className="text-sm font-semibold">{t("corr.title")}</h3>
           <div className="overflow-x-auto">
             <table className="apa-table" data-testid="correlation-matrix-table">
               <thead>
                 <tr>
-                  <th>Variable</th>
-                  <th className="text-left">Metric</th>
+                  <th>{t("ws.variable")}</th>
+                  <th className="text-left">{t("ws.metric")}</th>
                   {labels.map((label, idx) => (
                     <th key={vars[idx]}>{label}</th>
                   ))}
@@ -233,12 +229,12 @@ export function CorrelationMatrixPane() {
                           if (colIdx === rowIdx) return <td key={colVar} style={rowBorder}>{subIdx === 0 ? "-" : ""}</td>;
                           const pair = pairMap.get(`${rowVar}\0${colVar}`);
                           const cell = renderPairValue(pair, sub, opts.flag_significant);
-                          const ex = explainCellAttrs(pair, sub, labels[rowIdx]!, labels[colIdx]!, cell.text);
+                          const ex = explainCellAttrs(pair, sub, labels[rowIdx]!, labels[colIdx]!, cell.text, t);
                           return (
                             <td
                               key={colVar}
                               data-explain-id={ex.id} data-explain-kind="table_cell"
-                              data-explain-label={ex.label} data-explain-parent="Correlation Matrix Table"
+                              data-explain-label={ex.label} data-explain-parent={tableParent}
                               data-explain-var-x={rowVar} data-explain-var-y={colVar}
                               data-explain-value={ex.value} data-explain-active={isActive(ex.id, ex.label)}
                               style={cell.highlight ? { color: "var(--ok-ink)", ...rowBorder } : rowBorder}
@@ -257,7 +253,7 @@ export function CorrelationMatrixPane() {
           </div>
           {opts.flag_significant && (
             <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-              Note. * p &lt; .05, ** p &lt; .01, *** p &lt; .001
+              {t("corr.flagNote")}
             </p>
           )}
         </section>

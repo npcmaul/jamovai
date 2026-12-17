@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
+import { type TranslationKey, useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import {
@@ -10,7 +11,7 @@ import {
   type DescriptivesOptions,
   type DescriptivesRow,
 } from "../types/api";
-import { AnalysisErrorAlert, SyntaxPreviewButton } from "./AnalysisChrome";
+import { AnalysisEmptyState, AnalysisErrorAlert, AnalysisHeader } from "./AnalysisChrome";
 import { BoxplotSVG } from "./BoxplotSVG";
 import { formatNum, formatPValue } from "./ResultsPane";
 import { SyntaxDrawer } from "./SyntaxDrawer";
@@ -18,81 +19,33 @@ import { SyntaxDrawer } from "./SyntaxDrawer";
 interface StatColumn {
   explainKey: string;
   header: string;
-  title: string;
+  titleKey?: TranslationKey;
   option: keyof DescriptivesOptions | null;
   digits: number;
   read: (row: DescriptivesRow) => number | null;
 }
 
 const STAT_COLUMNS: StatColumn[] = [
-  { explainKey: "n", header: "N", title: "N", option: null, digits: 0, read: (r) => r.n },
-  {
-    explainKey: "missing",
-    header: "Missing",
-    title: "Missing",
-    option: null,
-    digits: 0,
-    read: (r) => r.missing,
-  },
-  { explainKey: "mean", header: "Mean", title: "Mean", option: "mean", digits: 2, read: (r) => r.mean },
-  {
-    explainKey: "median",
-    header: "Median",
-    title: "Median",
-    option: "median",
-    digits: 2,
-    read: (r) => r.median,
-  },
-  { explainKey: "sd", header: "SD", title: "SD", option: "sd", digits: 2, read: (r) => r.sd },
-  { explainKey: "se", header: "SE", title: "SE", option: "se", digits: 2, read: (r) => r.se },
-  {
-    explainKey: "min",
-    header: "Min",
-    title: "Minimum",
-    option: "minimum",
-    digits: 2,
-    read: (r) => r.minimum,
-  },
-  {
-    explainKey: "max",
-    header: "Max",
-    title: "Maximum",
-    option: "maximum",
-    digits: 2,
-    read: (r) => r.maximum,
-  },
-  {
-    explainKey: "q1",
-    header: "Q1",
-    title: "First quartile",
-    option: "quartiles",
-    digits: 2,
-    read: (r) => r.q1,
-  },
-  {
-    explainKey: "q3",
-    header: "Q3",
-    title: "Third quartile",
-    option: "quartiles",
-    digits: 2,
-    read: (r) => r.q3,
-  },
-  { explainKey: "iqr", header: "IQR", title: "IQR", option: "iqr", digits: 2, read: (r) => r.iqr },
+  { explainKey: "n", header: "N", option: null, digits: 0, read: (r) => r.n },
+  { explainKey: "missing", header: "Missing", option: null, digits: 0, read: (r) => r.missing },
+  { explainKey: "mean", header: "Mean", option: "mean", digits: 2, read: (r) => r.mean },
+  { explainKey: "median", header: "Median", option: "median", digits: 2, read: (r) => r.median },
+  { explainKey: "sd", header: "SD", option: "sd", digits: 2, read: (r) => r.sd },
+  { explainKey: "se", header: "SE", option: "se", digits: 2, read: (r) => r.se },
+  { explainKey: "min", header: "Min", titleKey: "desc.min", option: "minimum", digits: 2, read: (r) => r.minimum },
+  { explainKey: "max", header: "Max", titleKey: "desc.max", option: "maximum", digits: 2, read: (r) => r.maximum },
+  { explainKey: "q1", header: "Q1", titleKey: "desc.colFirstQ", option: "quartiles", digits: 2, read: (r) => r.q1 },
+  { explainKey: "q3", header: "Q3", titleKey: "desc.colThirdQ", option: "quartiles", digits: 2, read: (r) => r.q3 },
+  { explainKey: "iqr", header: "IQR", option: "iqr", digits: 2, read: (r) => r.iqr },
 ];
 
-function rowScope(
-  row: DescriptivesRow,
-  columns: ColumnInfo[],
-  splitCol?: ColumnInfo,
-): string {
+function rowScope(row: DescriptivesRow, columns: ColumnInfo[], splitCol?: ColumnInfo): string {
   const varName = formatVariableDisplay(row.variable, columns);
-  if (row.group === null) {
-    return varName;
-  }
-  return `${varName} (${formatGroupDisplay(row.group, splitCol)})`;
+  return row.group === null ? varName : `${varName} (${formatGroupDisplay(row.group, splitCol)})`;
 }
 
 export function DescriptivesPane() {
+  const { t } = useT();
   const result = useWorkspaceStore((s) => s.descriptivesResult);
   const columns = useWorkspaceStore((s) => s.columns);
   const isDescribing = useWorkspaceStore((s) => s.isDescribing);
@@ -101,35 +54,22 @@ export function DescriptivesPane() {
   const [isSyntaxOpen, setIsSyntaxOpen] = useState(false);
 
   const isActive = (id: string, label?: string): "true" | undefined =>
-    activeTarget?.id === id && (label === undefined || activeTarget.label === label)
-      ? "true"
-      : undefined;
+    activeTarget?.id === id && (label === undefined || activeTarget.label === label) ? "true" : undefined;
+
+  const sectionLabel = t("desc.resSection");
 
   if (descriptivesError) {
     return (
-      <AnalysisErrorAlert
-        section="Descriptives Results"
-        title="Unable to run Descriptives"
-        message={descriptivesError}
-      />
+      <AnalysisErrorAlert section={sectionLabel} title={t("desc.errTitle")} message={descriptivesError} />
     );
   }
 
   if (!result) {
     return (
-      <section data-explain-section="Descriptives Results" className="py-12 text-center">
-        <p
-          style={{ color: "var(--accent-indigo)" }}
-          className="mb-2 text-[11px] font-semibold tracking-wider uppercase"
-        >
-          Results Document
-        </p>
-        <p style={{ color: "var(--ink-muted)" }} className="text-sm">
-          {isDescribing
-            ? "Computing descriptive statistics..."
-            : "Select a dataset and variables on the left to view descriptive statistics."}
-        </p>
-      </section>
+      <AnalysisEmptyState
+        section={sectionLabel}
+        message={isDescribing ? t("desc.running") : t("desc.empty")}
+      />
     );
   }
 
@@ -137,77 +77,59 @@ export function DescriptivesPane() {
   const colByName = new Map(columns.map((col) => [col.name, col]));
   const splitCol = analysis.split_by ? colByName.get(analysis.split_by) : undefined;
   const hasSplit = analysis.split_by !== null;
-  const visibleColumns = STAT_COLUMNS.filter(
-    (col) => col.option === null || analysis.options[col.option],
-  );
+  const visibleColumns = STAT_COLUMNS.filter((col) => col.option === null || analysis.options[col.option]);
   const anyNormalityTested = rows.some((row) => row.shapiro_p !== null);
   const anyNormalityViolation = rows.some((row) => row.shapiro_violated === true);
+  const tableParent = t("desc.tableParent");
+  const shapiroParent = t("ws.shapiroParent");
 
   return (
-    <article
-      data-testid="descriptives-results"
-      data-explain-section="Descriptives Results"
-      className="space-y-8"
-    >
-      <header
-        style={{ borderColor: "var(--divider-workspace)" }}
-        className="flex flex-wrap items-baseline justify-between gap-3 border-b pb-4"
-      >
-        <div>
-          <p
-            style={{ color: "var(--accent-indigo)" }}
-            className="mb-1 text-[11px] font-semibold tracking-wider uppercase"
-          >
-            Results
-          </p>
-          <h2 className="text-lg font-semibold tracking-tight">Descriptives</h2>
-          <p style={{ color: "var(--ink-muted)" }} className="mt-0.5 text-xs">
-            Variables:{" "}
+    <article data-testid="descriptives-results" data-explain-section={sectionLabel} className="space-y-8">
+      <AnalysisHeader
+        title={t("ws.descriptives")}
+        syntaxOpen={isSyntaxOpen}
+        onToggleSyntax={() => setIsSyntaxOpen((prev) => !prev)}
+        subtitle={
+          <>
+            {t("ws.variables")}:{" "}
             <span style={{ color: "var(--ink-primary)" }} className="font-medium">
               {analysis.variables.map((v) => formatVariableDisplay(v, columns)).join(", ")}
             </span>
             {hasSplit && (
               <>
-                {" "}
-                split by{" "}
+                {t("desc.splitClause")}
                 <span style={{ color: "var(--ink-primary)" }} className="font-medium">
                   {formatVariableDisplay(analysis.split_by!, columns)}
                 </span>
               </>
             )}{" "}
-            · {analysis.n_total} rows
-            {analysis.n_ungrouped > 0
-              ? ` (${analysis.n_ungrouped} without a group value excluded)`
-              : ""}
-          </p>
-        </div>
-
-        <SyntaxPreviewButton
-          isOpen={isSyntaxOpen}
-          onToggle={() => setIsSyntaxOpen((prev) => !prev)}
-        />
-      </header>
+            · {analysis.n_total} {t("topbar.rows")}
+            {analysis.n_ungrouped > 0 ? t("desc.ungrouped", { count: analysis.n_ungrouped }) : ""}
+          </>
+        }
+      />
 
       {isSyntaxOpen && <SyntaxDrawer code={python_syntax} />}
 
       <section className="space-y-3">
-        <h3 className="text-sm font-semibold">Descriptive Statistics</h3>
+        <h3 className="text-sm font-semibold">{t("desc.tableTitle")}</h3>
         <div className="overflow-x-auto">
           <table className="apa-table" data-testid="descriptives-table">
             <thead>
               <tr>
-                <th>Variable</th>
+                <th>{t("ws.variable")}</th>
                 {hasSplit && <th>{formatVariableDisplay(analysis.split_by!, columns)}</th>}
                 {visibleColumns.map((col) => {
                   const id = `descriptives.stat.${col.explainKey}`;
-                  const label = `${col.title} column`;
+                  const titleText = col.titleKey ? t(col.titleKey) : col.header;
+                  const label = t("ws.statCol", { title: titleText });
                   return (
                     <th
                       key={col.explainKey}
                       data-explain-id={id}
                       data-explain-kind="table_cell"
                       data-explain-label={label}
-                      data-explain-parent="Descriptives Table"
+                      data-explain-parent={tableParent}
                       data-explain-active={isActive(id, label)}
                     >
                       {col.header}
@@ -229,23 +151,17 @@ export function DescriptivesPane() {
                       {formatVariableDisplay(row.variable, columns)}
                     </td>
                     {hasSplit && (
-                      <td
-                        title={
-                          row.group && groupMappedLabel
-                            ? `${row.group}: ${groupMappedLabel}`
-                            : undefined
-                        }
-                      >
+                      <td title={row.group && groupMappedLabel ? `${row.group}: ${groupMappedLabel}` : undefined}>
                         {row.group === null ? null : formatGroupDisplay(row.group, splitCol)}
                       </td>
                     )}
                     {visibleColumns.map((col) => {
                       const id = `descriptives.stat.${col.explainKey}`;
-                      const label = `${col.title} of ${scope}`;
+                      const titleText = col.titleKey ? t(col.titleKey) : col.header;
+                      const label = t("ws.statOf", { title: titleText, scope });
                       const value = col.read(row);
                       const explainValue =
-                        value !== null &&
-                        (col.explainKey === "n" || col.explainKey === "missing" || row.n >= 2)
+                        value !== null && (col.explainKey === "n" || col.explainKey === "missing" || row.n >= 2)
                           ? String(value)
                           : undefined;
                       return (
@@ -254,7 +170,7 @@ export function DescriptivesPane() {
                           data-explain-id={id}
                           data-explain-kind="table_cell"
                           data-explain-label={label}
-                          data-explain-parent="Descriptives Table"
+                          data-explain-parent={tableParent}
                           data-explain-variable={row.variable}
                           data-explain-value={explainValue}
                           data-explain-active={isActive(id, label)}
@@ -270,41 +186,29 @@ export function DescriptivesPane() {
           </table>
         </div>
         <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-          Note. N = valid observations; Missing = blank or non-numeric entries; SD = standard
-          deviation; SE = standard error of the mean.
+          {t("desc.note")}
         </p>
       </section>
 
       {analysis.options.shapiro_wilk && (
-        <section
-          style={{ borderColor: "var(--divider-workspace)" }}
-          className="space-y-3 border-t pt-6"
-        >
+        <section style={{ borderColor: "var(--divider-workspace)" }} className="space-y-3 border-t pt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Normality Test (Shapiro-Wilk)</h3>
+            <h3 className="text-sm font-semibold">{t("ws.shapiroTitle")}</h3>
             {anyNormalityViolation ? (
               <span
-                style={{
-                  backgroundColor: "var(--warn-bg)",
-                  borderColor: "var(--warn-border)",
-                  color: "var(--warn-ink)",
-                }}
+                style={{ backgroundColor: "var(--warn-bg)", borderColor: "var(--warn-border)", color: "var(--warn-ink)" }}
                 className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
               >
                 <AlertTriangle style={{ color: "var(--warn-border)" }} className="h-3 w-3" />
-                Normality departure detected
+                {t("ws.normalityBad")}
               </span>
             ) : anyNormalityTested ? (
               <span
-                style={{
-                  backgroundColor: "var(--ok-bg)",
-                  borderColor: "var(--ok-border)",
-                  color: "var(--ok-ink)",
-                }}
+                style={{ backgroundColor: "var(--ok-bg)", borderColor: "var(--ok-border)", color: "var(--ok-ink)" }}
                 className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
               >
                 <CheckCircle2 style={{ color: "var(--ok-border)" }} className="h-3 w-3" />
-                Normality plausible (p ≥ .05)
+                {t("ws.normalityOk")}
               </span>
             ) : null}
           </div>
@@ -312,7 +216,7 @@ export function DescriptivesPane() {
             <table className="apa-table" data-testid="descriptives-shapiro-table">
               <thead>
                 <tr>
-                  <th>Variable</th>
+                  <th>{t("ws.variable")}</th>
                   {hasSplit && <th>{formatVariableDisplay(analysis.split_by!, columns)}</th>}
                   <th>N</th>
                   <th>W</th>
@@ -322,15 +226,11 @@ export function DescriptivesPane() {
               <tbody>
                 {rows.map((row) => {
                   const scope = rowScope(row, columns, splitCol);
-                  const wLabel = `Shapiro-Wilk W of ${scope}`;
-                  const pLabel = `Shapiro-Wilk p of ${scope}`;
+                  const wLabel = t("desc.shapiroW", { scope });
+                  const pLabel = t("desc.shapiroP", { scope });
                   const varCol = colByName.get(row.variable);
                   const groupMappedLabel = row.group
-                    ? lookupValueLabel(
-                        row.group,
-                        splitCol?.value_labels,
-                        splitCol?.kind === "numeric",
-                      )
+                    ? lookupValueLabel(row.group, splitCol?.value_labels, splitCol?.kind === "numeric")
                     : null;
                   return (
                     <tr key={`sw::${row.variable}::${row.group ?? ""}`}>
@@ -338,13 +238,7 @@ export function DescriptivesPane() {
                         {formatVariableDisplay(row.variable, columns)}
                       </td>
                       {hasSplit && (
-                        <td
-                          title={
-                            row.group && groupMappedLabel
-                              ? `${row.group}: ${groupMappedLabel}`
-                              : undefined
-                          }
-                        >
+                        <td title={row.group && groupMappedLabel ? `${row.group}: ${groupMappedLabel}` : undefined}>
                           {row.group === null ? null : formatGroupDisplay(row.group, splitCol)}
                         </td>
                       )}
@@ -353,7 +247,7 @@ export function DescriptivesPane() {
                         data-explain-id="descriptives.shapiro.w"
                         data-explain-kind="table_cell"
                         data-explain-label={wLabel}
-                        data-explain-parent="Normality Test Table"
+                        data-explain-parent={shapiroParent}
                         data-explain-variable={row.variable}
                         data-explain-value={row.shapiro_w !== null ? String(row.shapiro_w) : undefined}
                         data-explain-active={isActive("descriptives.shapiro.w", wLabel)}
@@ -364,7 +258,7 @@ export function DescriptivesPane() {
                         data-explain-id="descriptives.shapiro.p"
                         data-explain-kind="table_cell"
                         data-explain-label={pLabel}
-                        data-explain-parent="Normality Test Table"
+                        data-explain-parent={shapiroParent}
                         data-explain-variable={row.variable}
                         data-explain-value={row.shapiro_p !== null ? String(row.shapiro_p) : undefined}
                         data-explain-active={isActive("descriptives.shapiro.p", pLabel)}
@@ -380,8 +274,7 @@ export function DescriptivesPane() {
             </table>
           </div>
           <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-            Note. A low p-value (&lt; .05) suggests a deviation from normality. Groups need 3 to
-            5000 valid values; otherwise the test is not shown (—).
+            {t("desc.shapiroNote")}
           </p>
         </section>
       )}

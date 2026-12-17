@@ -1,67 +1,29 @@
+import { type TranslationKey, useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import { isNumericOutcomeColumn, type PairedTTestOptions } from "../types/api";
-import { OptionCheckboxGroup } from "./OptionCheckboxGroup";
+import { OptionCheckboxGroup, type OptionSpec } from "./OptionCheckboxGroup";
 
-interface CheckboxSpec {
-  key: keyof PairedTTestOptions;
-  label: string;
-  hint: string;
-  explainId: string;
-  explainLabel?: string;
-}
+type PairedSpec = OptionSpec<keyof PairedTTestOptions>;
 
-const TEST_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "student_t",
-    label: "Student's t",
-    hint: "Tests whether the average paired change is zero",
-    explainId: "paired.option.student_t",
-    explainLabel: "Paired Student's t option",
-  },
+const TEST_CHECKBOXES: PairedSpec[] = [
+  { key: "student_t", labelKey: "ws.studentT", hintKey: "pair.tHint", explainId: "paired.option.student_t", explainLabelKey: "pair.tOpt" },
 ];
-
-const EFFECT_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "cohens_d",
-    label: "Effect size (Cohen's d_z)",
-    hint: "Average change in standard deviation units",
-    explainId: "paired.option.cohens_d",
-    explainLabel: "Paired effect size option",
-  },
+const EFFECT_CHECKBOXES: PairedSpec[] = [
+  { key: "cohens_d", labelKey: "pair.d", hintKey: "pair.dHint", explainId: "paired.option.cohens_d", explainLabelKey: "pair.dOpt" },
 ];
-
-const ASSUMPTION_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "shapiro_wilk",
-    label: "Normality (Shapiro-Wilk)",
-    hint: "Checks the shape of the paired differences",
-    explainId: "paired.option.shapiro_wilk",
-    explainLabel: "Paired normality option",
-  },
+const ASSUMPTION_CHECKBOXES: PairedSpec[] = [
+  { key: "shapiro_wilk", labelKey: "ws.shapiroShort", hintKey: "pair.shapiroHint", explainId: "paired.option.shapiro_wilk", explainLabelKey: "pair.shapiroOpt" },
 ];
-
-const TABLE_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "descriptives",
-    label: "Descriptives",
-    hint: "Summary of each measurement and the difference",
-    explainId: "paired.option.descriptives",
-    explainLabel: "Paired descriptives option",
-  },
+const TABLE_CHECKBOXES: PairedSpec[] = [
+  { key: "descriptives", labelKey: "ws.descriptives", hintKey: "pair.descHint", explainId: "paired.option.descriptives", explainLabelKey: "pair.descOpt" },
 ];
-
-const PLOT_CHECKBOXES: CheckboxSpec[] = [
-  {
-    key: "boxplot",
-    label: "Boxplot of differences",
-    hint: "Spread, middle, and unusual changes",
-    explainId: "paired.option.boxplot",
-    explainLabel: "Paired boxplot option",
-  },
+const PLOT_CHECKBOXES: PairedSpec[] = [
+  { key: "boxplot", labelKey: "pair.boxplot", hintKey: "pair.boxplotHint", explainId: "paired.option.boxplot", explainLabelKey: "pair.boxplotOpt" },
 ];
 
 export function PairedTTestOptionsPanel() {
+  const { t } = useT();
   const columns = useWorkspaceStore((s) => s.columns);
   const variable1 = useWorkspaceStore((s) => s.pairedVariable1);
   const variable2 = useWorkspaceStore((s) => s.pairedVariable2);
@@ -73,19 +35,20 @@ export function PairedTTestOptionsPanel() {
 
   const numericColumns = columns.filter(isNumericOutcomeColumn);
   const secondCandidates = numericColumns.filter((col) => col.name !== variable1);
+  const sectionLabel = t("pair.optSection");
 
   const renderGroup = (
-    title: string,
-    items: CheckboxSpec[],
+    titleKey: TranslationKey,
+    items: PairedSpec[],
     accentVar: "var(--accent-indigo)" | "var(--accent)",
   ) => (
     <OptionCheckboxGroup
-      title={title}
+      titleKey={titleKey}
       items={items}
       values={options}
       onToggle={toggleOption}
       accentVar={accentVar}
-      explainParent="Paired Samples T-Test Options"
+      explainParentKey="pair.optSection"
       activeExplainId={activeExplainId}
     />
   );
@@ -93,7 +56,7 @@ export function PairedTTestOptionsPanel() {
   return (
     <section
       data-testid="paired-options"
-      data-explain-section="Paired Samples T-Test Options"
+      data-explain-section={sectionLabel}
       data-card-accent="cerulean"
       style={{
         backgroundColor: "var(--bg-control-card)",
@@ -104,37 +67,24 @@ export function PairedTTestOptionsPanel() {
       className="overflow-hidden rounded-xl border border-l-4 shadow-2xs"
     >
       <div
-        style={{
-          borderColor: "var(--border-hairline)",
-          backgroundColor: "var(--card-header-cerulean)",
-        }}
+        style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--card-header-cerulean)" }}
         className="border-b px-4 py-3"
       >
-        <h2
-          style={{ color: "var(--accent)" }}
-          className="text-xs font-semibold tracking-wide uppercase"
-        >
-          Paired Samples T-Test
+        <h2 style={{ color: "var(--accent)" }} className="text-xs font-semibold tracking-wide uppercase">
+          {t("pair.title")}
         </h2>
         <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-          Compare two numeric measurements taken on the same rows
+          {t("pair.optSubtitle")}
         </p>
       </div>
 
       <div className="space-y-3.5 p-4">
         <fieldset
-          style={{
-            borderColor: "var(--border-hairline)",
-            borderLeftColor: "var(--accent-indigo)",
-            backgroundColor: "var(--bg-subtle)",
-          }}
+          style={{ borderColor: "var(--border-hairline)", borderLeftColor: "var(--accent-indigo)", backgroundColor: "var(--bg-subtle)" }}
           className="space-y-3 rounded-lg border border-l-2 p-2.5"
         >
-          <legend
-            style={{ color: "var(--accent-indigo)" }}
-            className="px-1 text-[11px] font-semibold tracking-wide uppercase"
-          >
-            Paired Variables
+          <legend style={{ color: "var(--accent-indigo)" }} className="px-1 text-[11px] font-semibold tracking-wide uppercase">
+            {t("pair.varsLegend")}
           </legend>
 
           <div>
@@ -142,32 +92,26 @@ export function PairedTTestOptionsPanel() {
               htmlFor="paired-variable-1"
               data-explain-id="paired.control.variable_1"
               data-explain-kind="option_control"
-              data-explain-label="First paired variable"
-              data-explain-parent="Paired Samples T-Test Options"
+              data-explain-label={t("pair.var1OptLabel")}
+              data-explain-parent={sectionLabel}
               data-explain-value={variable1 || undefined}
               data-explain-variable={variable1 || undefined}
-              data-explain-active={
-                activeExplainId === "paired.control.variable_1" ? "true" : undefined
-              }
+              data-explain-active={activeExplainId === "paired.control.variable_1" ? "true" : undefined}
               style={{ color: "var(--ink-secondary)" }}
               className="mb-1 block text-xs font-medium"
             >
-              Measurement 1 (numeric)
+              {t("pair.var1Field")}
             </label>
             <select
               id="paired-variable-1"
               value={variable1}
               onChange={(e) => setVariable1(e.target.value)}
               disabled={numericColumns.length < 2}
-              style={{
-                backgroundColor: "var(--bg-control-card)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--ink-primary)",
-              }}
+              style={{ backgroundColor: "var(--bg-control-card)", borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
               className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none disabled:opacity-50"
             >
               {numericColumns.length === 0 ? (
-                <option value="">No numeric columns</option>
+                <option value="">{t("ws.noNumeric")}</option>
               ) : (
                 numericColumns.map((col) => (
                   <option key={col.name} value={col.name}>
@@ -184,32 +128,26 @@ export function PairedTTestOptionsPanel() {
               htmlFor="paired-variable-2"
               data-explain-id="paired.control.variable_2"
               data-explain-kind="option_control"
-              data-explain-label="Second paired variable"
-              data-explain-parent="Paired Samples T-Test Options"
+              data-explain-label={t("pair.var2OptLabel")}
+              data-explain-parent={sectionLabel}
               data-explain-value={variable2 || undefined}
               data-explain-variable={variable2 || undefined}
-              data-explain-active={
-                activeExplainId === "paired.control.variable_2" ? "true" : undefined
-              }
+              data-explain-active={activeExplainId === "paired.control.variable_2" ? "true" : undefined}
               style={{ color: "var(--ink-secondary)" }}
               className="mb-1 block text-xs font-medium"
             >
-              Measurement 2 (numeric)
+              {t("pair.var2Field")}
             </label>
             <select
               id="paired-variable-2"
               value={variable2}
               onChange={(e) => setVariable2(e.target.value)}
               disabled={secondCandidates.length === 0}
-              style={{
-                backgroundColor: "var(--bg-control-card)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--ink-primary)",
-              }}
+              style={{ backgroundColor: "var(--bg-control-card)", borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
               className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none disabled:opacity-50"
             >
               {secondCandidates.length === 0 ? (
-                <option value="">Need a second numeric column</option>
+                <option value="">{t("pair.needSecond")}</option>
               ) : (
                 secondCandidates.map((col) => (
                   <option key={col.name} value={col.name}>
@@ -222,11 +160,11 @@ export function PairedTTestOptionsPanel() {
           </div>
         </fieldset>
 
-        {renderGroup("Test", TEST_CHECKBOXES, "var(--accent-indigo)")}
-        {renderGroup("Effect Size", EFFECT_CHECKBOXES, "var(--accent-indigo)")}
-        {renderGroup("Assumption Checks", ASSUMPTION_CHECKBOXES, "var(--accent)")}
-        {renderGroup("Descriptives", TABLE_CHECKBOXES, "var(--accent)")}
-        {renderGroup("Plots", PLOT_CHECKBOXES, "var(--accent)")}
+        {renderGroup("ws.test", TEST_CHECKBOXES, "var(--accent-indigo)")}
+        {renderGroup("ws.effectSize", EFFECT_CHECKBOXES, "var(--accent-indigo)")}
+        {renderGroup("ws.assumptions", ASSUMPTION_CHECKBOXES, "var(--accent)")}
+        {renderGroup("ws.descriptives", TABLE_CHECKBOXES, "var(--accent)")}
+        {renderGroup("ws.plots", PLOT_CHECKBOXES, "var(--accent)")}
       </div>
     </section>
   );

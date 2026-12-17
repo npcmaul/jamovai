@@ -33,6 +33,7 @@ import {
   resolveExplainTargetFromOrigin,
 } from "./explain/contextAssembler";
 import { useExplainStore } from "./store/explainStore";
+import { useT } from "./i18n";
 import {
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
@@ -46,6 +47,7 @@ export interface AppProps {
 }
 
 export function App({ initialEntered = false }: AppProps) {
+  const { t } = useT();
   const initialize = useWorkspaceStore((s) => s.initialize);
   const openSettings = useWorkspaceStore((s) => s.openSettings);
   const openDevSettings = useWorkspaceStore((s) => s.openDevSettings);
@@ -217,7 +219,7 @@ export function App({ initialEntered = false }: AppProps) {
             ref={sidebarRef}
             data-testid="control-sidebar"
             data-scroll-pane="controls"
-            aria-label="Dataset and analysis controls"
+            aria-label={t("ws.controlsAria")}
             style={{
               background: "var(--bg-sidebar-gradient)",
               borderColor: "var(--accent-indigo)",
@@ -232,7 +234,7 @@ export function App({ initialEntered = false }: AppProps) {
               className="flex items-center justify-between gap-2 rounded-lg px-3 py-2"
             >
               <span className="truncate text-[11px] font-semibold tracking-wider uppercase">
-                Data &amp; Analysis Controls
+                {t("ws.controlsTitle")}
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
                 <span
@@ -242,17 +244,17 @@ export function App({ initialEntered = false }: AppProps) {
                   }}
                   className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
                 >
-                  Workspace
+                  {t("ws.workspace")}
                 </span>
                 <button
                   type="button"
                   data-testid="sidebar-collapse-button"
                   data-explain-id="workspace.controls.collapse"
                   data-explain-kind="option_control"
-                  data-explain-label="Collapse controls panel"
-                  data-explain-parent="Workspace Controls"
-                  aria-label="Collapse controls panel"
-                  title="Collapse controls panel"
+                  data-explain-label={t("ws.collapseControls")}
+                  data-explain-parent={t("ws.workspaceControls")}
+                  aria-label={t("ws.collapseControls")}
+                  title={t("ws.collapseControls")}
                   onClick={(event) => {
                     if (!event.ctrlKey && !event.metaKey) {
                       handleToggleSidebar();
@@ -303,7 +305,7 @@ export function App({ initialEntered = false }: AppProps) {
         <section
           data-testid="results-document"
           data-scroll-pane="document"
-          aria-label="Statistical results"
+          aria-label={t("ws.resultsAria")}
           style={{
             backgroundColor: "var(--bg-document)",
           }}

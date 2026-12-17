@@ -1,3 +1,4 @@
+import { type TranslationKey, useT } from "../i18n";
 import { useExplainStore } from "../store/explainStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 import {
@@ -5,38 +6,27 @@ import {
   MAX_CORRELATION_VARIABLES,
   type CorrelationMatrixOptions,
 } from "../types/api";
-import { OptionCheckboxGroup } from "./OptionCheckboxGroup";
+import { OptionCheckboxGroup, type OptionSpec } from "./OptionCheckboxGroup";
 
-interface CheckboxSpec {
-  key: keyof CorrelationMatrixOptions;
-  label: string;
-  hint: string;
-  explainId: string;
-}
+type CorrSpec = OptionSpec<keyof CorrelationMatrixOptions>;
 
-const COEFFICIENT_CHECKBOXES: CheckboxSpec[] = [
-  { key: "pearson", label: "Pearson's r", hint: "Linear association", explainId: "correlation.option.pearson" },
-  { key: "spearman", label: "Spearman's rho", hint: "Rank-order monotonic", explainId: "correlation.option.spearman" },
-  { key: "kendall", label: "Kendall's tau-b", hint: "Rank concordance with ties", explainId: "correlation.option.kendall" },
+const COEFFICIENT_CHECKBOXES: CorrSpec[] = [
+  { key: "pearson", labelKey: "corr.pearson", hintKey: "corr.pearsonHint", explainId: "correlation.option.pearson" },
+  { key: "spearman", labelKey: "corr.spearman", hintKey: "corr.spearmanHint", explainId: "correlation.option.spearman" },
+  { key: "kendall", labelKey: "corr.kendall", hintKey: "corr.kendallHint", explainId: "correlation.option.kendall" },
 ];
-
-const ADDITIONAL_CHECKBOXES: CheckboxSpec[] = [
-  { key: "report_significance", label: "Report significance", hint: "Two-sided p-value per pair", explainId: "correlation.option.report_significance" },
-  {
-    key: "flag_significant",
-    label: "Flag significant correlations",
-    hint: "* p < .05, ** p < .01, *** p < .001",
-    explainId: "correlation.option.flag_significant",
-  },
-  { key: "report_n", label: "N", hint: "Pairwise complete count", explainId: "correlation.option.report_n" },
-  { key: "ci", label: "Confidence intervals (95%)", hint: "Fisher-z interval for Pearson's r", explainId: "correlation.option.ci" },
+const ADDITIONAL_CHECKBOXES: CorrSpec[] = [
+  { key: "report_significance", labelKey: "corr.sig", hintKey: "corr.sigHint", explainId: "correlation.option.report_significance" },
+  { key: "flag_significant", labelKey: "corr.flag", hintKey: "corr.flagHint", explainId: "correlation.option.flag_significant" },
+  { key: "report_n", labelKey: "ws.n", hintKey: "corr.nHint", explainId: "correlation.option.report_n" },
+  { key: "ci", labelKey: "corr.ci", hintKey: "corr.ciHint", explainId: "correlation.option.ci" },
 ];
-
-const PLOT_CHECKBOXES: CheckboxSpec[] = [
-  { key: "heatmap", label: "Correlation heatmap", hint: "Lower-triangle Citrus color matrix", explainId: "correlation.option.heatmap" },
+const PLOT_CHECKBOXES: CorrSpec[] = [
+  { key: "heatmap", labelKey: "corr.heatmap", hintKey: "corr.heatmapHint", explainId: "correlation.option.heatmap" },
 ];
 
 export function CorrelationOptionsPanel() {
+  const { t } = useT();
   const columns = useWorkspaceStore((s) => s.columns);
   const variables = useWorkspaceStore((s) => s.correlationVariables);
   const options = useWorkspaceStore((s) => s.correlationOptions);
@@ -48,17 +38,17 @@ export function CorrelationOptionsPanel() {
   const atLimit = variables.length >= MAX_CORRELATION_VARIABLES;
 
   const renderGroup = (
-    title: string,
-    items: CheckboxSpec[],
+    titleKey: TranslationKey,
+    items: CorrSpec[],
     accentVar: "var(--accent-indigo)" | "var(--accent)",
   ) => (
     <OptionCheckboxGroup
-      title={title}
+      titleKey={titleKey}
       items={items}
       values={options}
       onToggle={toggleOption}
       accentVar={accentVar}
-      explainParent="Correlation Matrix Options"
+      explainParentKey="corr.optSection"
       activeExplainId={activeExplainId}
     />
   );
@@ -66,7 +56,7 @@ export function CorrelationOptionsPanel() {
   return (
     <section
       data-testid="correlation-options"
-      data-explain-section="Correlation Matrix Options"
+      data-explain-section={t("corr.optSection")}
       data-card-accent="cerulean"
       style={{
         backgroundColor: "var(--bg-control-card)",
@@ -77,41 +67,34 @@ export function CorrelationOptionsPanel() {
       className="overflow-hidden rounded-xl border border-l-4 shadow-2xs"
     >
       <div
-        style={{
-          borderColor: "var(--border-hairline)",
-          backgroundColor: "var(--card-header-cerulean)",
-        }}
+        style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--card-header-cerulean)" }}
         className="border-b px-4 py-3"
       >
         <h2 style={{ color: "var(--accent)" }} className="text-xs font-semibold tracking-wide uppercase">
-          Correlation Matrix
+          {t("corr.title")}
         </h2>
         <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-          Every change recomputes the matrix reactively
+          {t("corr.optSubtitle")}
         </p>
       </div>
 
       <div className="space-y-3.5 p-4">
         <fieldset
-          style={{
-            borderColor: "var(--border-hairline)",
-            borderLeftColor: "var(--accent-indigo)",
-            backgroundColor: "var(--bg-subtle)",
-          }}
+          style={{ borderColor: "var(--border-hairline)", borderLeftColor: "var(--accent-indigo)", backgroundColor: "var(--bg-subtle)" }}
           className="space-y-2 rounded-lg border border-l-2 p-2.5"
         >
           <legend style={{ color: "var(--accent-indigo)" }} className="px-1 text-[11px] font-semibold tracking-wide uppercase">
-            Variables ({variables.length} / {numericColumns.length})
+            {t("corr.varsLegend", { selected: variables.length, total: numericColumns.length })}
           </legend>
           {atLimit && (
             <p style={{ color: "var(--warn-ink)" }} className="px-1 text-[11px]">
-              Maximum of {MAX_CORRELATION_VARIABLES} variables selected.
+              {t("corr.maxSelected", { max: MAX_CORRELATION_VARIABLES })}
             </p>
           )}
           <div data-testid="correlation-variable-list" className="max-h-40 space-y-1 overflow-y-auto pr-1">
             {numericColumns.length === 0 ? (
               <p style={{ color: "var(--ink-muted)" }} className="text-xs italic">
-                No numeric columns
+                {t("ws.noNumeric")}
               </p>
             ) : (
               numericColumns.map((col) => {
@@ -146,9 +129,9 @@ export function CorrelationOptionsPanel() {
           </div>
         </fieldset>
 
-        {renderGroup("Correlation Coefficients", COEFFICIENT_CHECKBOXES, "var(--accent-indigo)")}
-        {renderGroup("Additional Options", ADDITIONAL_CHECKBOXES, "var(--accent)")}
-        {renderGroup("Plot", PLOT_CHECKBOXES, "var(--accent)")}
+        {renderGroup("corr.coefGroup", COEFFICIENT_CHECKBOXES, "var(--accent-indigo)")}
+        {renderGroup("corr.addGroup", ADDITIONAL_CHECKBOXES, "var(--accent)")}
+        {renderGroup("ws.plot", PLOT_CHECKBOXES, "var(--accent)")}
       </div>
     </section>
   );
