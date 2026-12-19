@@ -26,6 +26,7 @@ from app.schemas.dataset import (
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.one_sample_ttest import OneSampleTTestRequest, OneSampleTTestResponse
 from app.schemas.paired_ttest import PairedTTestRequest, PairedTTestResponse
+from app.schemas.regression import LinearRegressionRequest, LinearRegressionResponse
 from app.schemas.settings import (
     DevSettingsResponse,
     DevStatusResponse,
@@ -190,6 +191,12 @@ def create_app(
     @app.post("/api/analyze/chi-square", response_model=ChiSquareResponse)
     def analyze_chi_square(payload: ChiSquareRequest) -> ChiSquareResponse:
         return _run_analysis(payload.dataset_id, lambda r: engine.run_chi_square(r, payload))
+
+    @app.post("/api/analyze/linear-regression", response_model=LinearRegressionResponse)
+    def analyze_linear_regression(
+        payload: LinearRegressionRequest,
+    ) -> LinearRegressionResponse:
+        return _run_analysis(payload.dataset_id, lambda r: engine.run_linear_regression(r, payload))
 
     def _require_dev_settings_enabled() -> None:
         if not settings.is_dev_settings_enabled():

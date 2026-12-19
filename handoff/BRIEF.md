@@ -19,7 +19,7 @@ Milestones 1 (`S1.1`-`S1.8`), 2 (`S2.1`-`S2.3`), and 3 (`S3.1`-`S3.6.c`) are ver
 
 ## 3. Alexandr Wang 4-Step (With Integrated Prototyping & Roadmap)
 
-- **Current Stage:** `Harden` (`S4.0` Hardening Wave -> `S4.1`-`S4.3` Non-Parametric Parity -> `S4.4.a/.b/.c` Linear Regression, `<= 400` net logic LoC per slice)
+- **Current Stage:** `Harden` (`S4.0` Hardening Wave -> `S4.1`-`S4.4` Non-Parametric Parity -> `S4.5.a` OLS core -> `.b` diagnostics/syntax -> `.c` UI -> `.d` Explain; `<= 400` net logic LoC per slice)
 - **Named Real User:** Maulana Abdul Aziz (solo Informatics student on 15 GiB RAM Omarchy Linux, free-first budget `< Rp200k/month`)
 - **Prototype Fork Settled (if `0 -> 1`):** `N/A (proven reference: Jamovi desktop UX + Pure Python)`
 
