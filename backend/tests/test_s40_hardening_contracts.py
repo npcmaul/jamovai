@@ -79,8 +79,8 @@ KNOWN_DYNAMIC_PATTERNS = {
     },
     "CorrelationMatrixPane.tsx": {"ex.id"},
     "DescriptivesPane.tsx": {"id"},
-    "OneSampleTTestPane.tsx": {"id"},
     "OptionCheckboxGroup.tsx": {"item.explainId"},
+    "OneSampleTTestPane.tsx": {"statId", "dfId", "pId", "locId", "ciId", "effectId"},
     "PairedTTestPane.tsx": {"statId", "dfId", "pId", "diffId", "ciId", "effectId"},
     "ResultsPane.tsx": {"statId", "dfId", "pId", "diffId", "ciId", "effectId", "explainId"},
 }
@@ -108,7 +108,16 @@ EXPANDED_DYNAMIC_IDS = {
         f"descriptives.stat.{key}"
         for key in ("n", "missing", "mean", "median", "sd", "se", "min", "max", "q1", "q3", "iqr")
     ),
-    *(f"one_sample.results.{stat}" for stat in ("t", "df", "p", "mean", "sd", "se")),
+    *(
+        f"one_sample.results.{stat}"
+        for stat in ("t", "df", "p", "mean", "sd", "se", "ci", "cohens_d")
+    ),
+    *(
+        f"one_sample.results.wilcoxon.{stat}"
+        for stat in ("w", "p", "hl_diff", "ci", "rank_biserial_r")
+    ),
+    "one_sample.assumptions.shapiro.badge",
+    "one_sample.option.wilcoxon",
     *(f"paired.results.student.{stat}" for stat in ("t", "df", "p")),
     "paired.results.mean_diff",
     "paired.results.ci",
@@ -318,6 +327,10 @@ def test_all_frontend_explain_ids_resolve_to_dedicated_fallbacks() -> None:
     assert "paired.option.wilcoxon" in emitted
     assert "paired.assumptions.shapiro.badge" in emitted
     assert "paired.results.wilcoxon.rank_biserial_r" in emitted
+    assert "one_sample.option.wilcoxon" in emitted
+    assert "one_sample.assumptions.shapiro.badge" in emitted
+    assert "one_sample.results.wilcoxon.hl_diff" in emitted
+    assert "one_sample.results.wilcoxon.rank_biserial_r" in emitted
     assert "chi_square.control.rows" in emitted
     assert "chi_square.control.columns" in emitted
 
@@ -553,6 +566,59 @@ def test_constant_decimal_samples_prevent_float64_rounding_dust(tmp_path: Path) 
             one_sample_ds,
             OneSampleTTestRequest(dataset_id="os_eq", variable="score", test_value=0.2),
         )
+
+    os_const_res = engine.run_one_sample_ttest(
+        one_sample_ds,
+        OneSampleTTestRequest(
+            dataset_id="os_eq",
+            variable="score",
+            test_value=0.1,
+            options=OneSampleTTestOptions(
+                student_t=True, wilcoxon=True, cohens_d=True, shapiro_wilk=True
+            ),
+        ),
+    )
+    assert [r.test_key for r in os_const_res.ttest_rows] == ["student", "wilcoxon"]
+    ox = os_const_res.ttest_rows[1]
+    assert ox.statistic == 0.0
+    assert ox.p_value == 1.0
+    assert ox.hl_diff == 0.0
+    assert ox.ci_low is None
+    assert ox.ci_high is None
+    assert ox.rank_biserial_r == 0.0
+    assert os_const_res.diagnostics.recommended_test == "student"
+    assert any("All 3 values equal the test value" in n for n in os_const_res.notes)
+    os_const_out = _run_syntax(os_const_res.python_syntax, one_sample_path)
+    assert "Student's t: t=0.000, df=2, p=1.00000" in os_const_out
+    assert "Wilcoxon W: W=0.0, p=1.00000, HL=0.000, 95% CI=NA" in os_const_out
+    assert "Rank-Biserial r: 0.000" in os_const_out
+    assert "Implied pseudomedian: 0.100" in os_const_out
+    assert "Cohen's d:" in os_const_out
+
+    os_wx_only = engine.run_one_sample_ttest(
+        one_sample_ds,
+        OneSampleTTestRequest(
+            dataset_id="os_eq",
+            variable="score",
+            test_value=0.2,
+            options=OneSampleTTestOptions(
+                student_t=False, wilcoxon=True, cohens_d=True, shapiro_wilk=False
+            ),
+        ),
+    )
+    assert [r.test_key for r in os_wx_only.ttest_rows] == ["wilcoxon"]
+    assert os_wx_only.cohens_d is None
+    assert os_wx_only.ttest_rows[0].statistic == 0.0
+    assert os_wx_only.ttest_rows[0].p_value == pytest.approx(0.25)
+    assert os_wx_only.ttest_rows[0].hl_diff == pytest.approx(-0.1)
+    assert os_wx_only.ttest_rows[0].ci_low is None
+    assert os_wx_only.ttest_rows[0].rank_biserial_r == pytest.approx(-1.0)
+    os_wx_out = _run_syntax(os_wx_only.python_syntax, one_sample_path)
+    assert "Cohen's d:" not in os_wx_out
+    assert "Wilcoxon W: W=0.0, p=0.25000, HL=-0.100, 95% CI=NA" in os_wx_out
+    assert "Rank-Biserial r: -1.000" in os_wx_out
+    assert "Implied pseudomedian: 0.100" in os_wx_out
+    assert not any("Cohen's d is undefined" in n for n in os_wx_only.notes)
 
     desc_res = engine.run_descriptives(
         one_sample_ds,

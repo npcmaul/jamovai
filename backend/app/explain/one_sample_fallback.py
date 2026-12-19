@@ -1,21 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
+from app.explain.wilcoxon_concepts import ConceptText as _Concept
+from app.explain.wilcoxon_concepts import build_wilcoxon_concepts
 from app.schemas.explain import ExplainContextPayload, ExplanationDepth
 
-
-@dataclass(frozen=True, slots=True)
-class _Concept:
-    eli5: str
-    eli5_alt: str
-    plain: str
-    bridge: str
-    standard: str
-    technical: str
-
-
 _CONCEPTS: dict[str, _Concept] = {
+    **build_wilcoxon_concepts("one_sample"),
     "t": _Concept(
         eli5=(
             "This number says how far the usual score sits from the guess, measured in steps of "
@@ -420,30 +410,23 @@ _CONCEPTS: dict[str, _Concept] = {
             "percent confidence interval."
         ),
     ),
+    "shapiro_badge": _Concept(
+        "This warning badge flags lopsided values. Try the order check beside it.",
+        "Values do not form a smooth hill shape. Try the order button beside it.",
+        "The values depart from a bell shape (Shapiro p = {shapiro_p}). Check Wilcoxon.",
+        "Shape alert (Shapiro p = {shapiro_p}): when skewed, Wilcoxon avoids outlier bias.",
+        "{label} summarizes Shapiro-Wilk at .05 (p = {shapiro_p}).{wx_suggest}",
+        "{label} flags Shapiro p < .05 ({shapiro_p}); prefer Wilcoxon W (W+={wx_w}, p={wx_p}).",
+    ),
     "option_cohens_d": _Concept(
-        eli5=(
-            "Turn this on to see how big the gap looks in everyday size terms. It hides or shows "
-            "that size number."
-        ),
-        eli5_alt=(
-            "Think of this switch as adding a ruler that measures how noticeable the gap is."
-        ),
-        plain=(
-            "This turns on a standardized gap size so you can judge how large the difference is "
-            "beyond luck."
-        ),
-        bridge=(
-            "Keep this checked to see the difference from the test value scaled by the sample "
-            "spread."
-        ),
-        standard=(
-            "Toggles Cohen's d, expressing the difference between the mean of {var} and "
-            "{test_value} in standard deviation units."
-        ),
-        technical=(
-            "Computes the one-sample Cohen's d effect size ((mean minus test_value) divided by "
-            "sample standard deviation with ddof equals 1), independently of the main test row."
-        ),
+        "Turn this on to see how big the gap looks in everyday size terms. It hides or shows "
+        "that size number.",
+        "Think of this switch as adding a ruler that measures how noticeable the gap is.",
+        "Adds effect size: Cohen's d for Student's t and Rank-Biserial r for Wilcoxon.",
+        "Turns on scale-free effect size ({effect_summary}) alongside p values.",
+        "{label}{v_par} shows Cohen's d and Rank-Biserial r ({effect_summary}).",
+        "{label}{v_par} outputs d = (mean - test value)/sd and Rank-Biserial r "
+        "({effect_summary}).",
     ),
     "option_shapiro_wilk": _Concept(
         eli5=(
@@ -553,7 +536,13 @@ _FIXED_KEYS = {
     "one_sample.results.se": "se",
     "one_sample.results.ci": "ci",
     "one_sample.results.cohens_d": "cohens_d",
+    "one_sample.results.wilcoxon.w": "wilcoxon_w",
+    "one_sample.results.wilcoxon.p": "wilcoxon_p",
+    "one_sample.results.wilcoxon.hl_diff": "wilcoxon_hl",
+    "one_sample.results.wilcoxon.ci": "wilcoxon_ci",
+    "one_sample.results.wilcoxon.rank_biserial_r": "wilcoxon_r",
     "one_sample.assumptions.shapiro": "shapiro",
+    "one_sample.assumptions.shapiro.badge": "shapiro_badge",
     "one_sample.descriptives.n": "n",
     "one_sample.descriptives.mean": "mean",
     "one_sample.descriptives.sd": "sd",
@@ -565,9 +554,9 @@ _FIXED_KEYS = {
     "one_sample.control.test_value": "test_value",
 }
 
-_OPTION_KEYS = {"student_t", "cohens_d", "shapiro_wilk", "descriptives", "boxplot"}
+_OPTION_KEYS = {"student_t", "wilcoxon", "cohens_d", "shapiro_wilk", "descriptives", "boxplot"}
 
-_P_VALUE_KEYS = {"p", "shapiro"}
+_P_VALUE_KEYS = {"p", "shapiro", "shapiro_badge", "wilcoxon_p"}
 
 
 def _fmt_value(value: str | int | float | bool | None, *, is_p_value: bool = False) -> str | None:
@@ -618,6 +607,19 @@ def build_one_sample_fallback(payload: ExplainContextPayload, depth: Explanation
 
     test_value = _fmt_value(res.one_sample_test_value if res else None)
 
+    wx_w = _fmt_value(res.wilcoxon_w if res else None)
+    wx_p = _fmt_value(res.wilcoxon_p if res else None, is_p_value=True)
+    wx_hl = _fmt_value(res.wilcoxon_hl if res else None)
+    wx_r = _fmt_value(res.rank_biserial_r if res else None)
+    d_str = _fmt_value(res.one_sample_d if res else None)
+    opts = set(analysis.options_enabled)
+    if "wilcoxon" in opts and "student_t" not in opts:
+        effect_summary = f"Rank-Biserial r is {wx_r or 'not computed'}"
+    elif "wilcoxon" in opts and "student_t" in opts:
+        effect_summary = f"d={d_str or 'not computed'}, r={wx_r or 'not computed'}"
+    else:
+        effect_summary = f"Cohen's d is {d_str or 'not computed'}"
+
     context = {
         "label": payload.target.label,
         "var": analysis.dependent_var,
@@ -626,6 +628,7 @@ def build_one_sample_fallback(payload: ExplainContextPayload, depth: Explanation
         "value": value or "not available",
         "v_par": f" (here {value})" if value is not None else "",
         "ci_par": "",
+        "wx_ci_par": "",
         "test_value": test_value or "not available",
         "shapiro_p": _fmt_value(diag.shapiro_p_min if diag else None, is_p_value=True)
         or "not computed",
@@ -634,25 +637,40 @@ def build_one_sample_fallback(payload: ExplainContextPayload, depth: Explanation
         "mean": _fmt_value(res.one_sample_mean if res else None) or "not computed",
         "sd": _fmt_value(res.one_sample_sd if res else None) or "not computed",
         "se": _fmt_value(res.one_sample_se if res else None) or "not computed",
-        "d": _fmt_value(res.one_sample_d if res else None) or "not computed",
+        "d": d_str or "not computed",
+        "wx_w": wx_w or "not computed",
+        "wx_p": wx_p or "not computed",
+        "wx_hl": wx_hl or "not computed",
+        "wx_r": wx_r or "not computed",
+        "wx_status": f" (W+ = {wx_w}, p = {wx_p})" if wx_w and wx_p else " (enable to run)",
+        "wx_suggest": f" Check Wilcoxon W (p = {wx_p})." if wx_p else " Enable Wilcoxon rank.",
+        "effect_summary": effect_summary,
     }
     ci_low = _fmt_value(res.one_sample_ci_low if res else None)
     ci_high = _fmt_value(res.one_sample_ci_high if res else None)
     if ci_low is not None and ci_high is not None:
         context["ci_par"] = f" (here [{ci_low}, {ci_high}])"
+    wx_lo = _fmt_value(res.wilcoxon_ci_low if res else None)
+    wx_hi = _fmt_value(res.wilcoxon_ci_high if res else None)
+    if wx_lo is not None and wx_hi is not None:
+        context["wx_ci_par"] = f" (here [{wx_lo}, {wx_hi}])"
     text = template.format(**context)
 
     normal_bad = diag is not None and diag.normality_violated is True
     if normal_bad and key in {"t", "p", "shapiro", "ci", "mean"}:
         if depth == ExplanationDepth.ELI5:
-            text = f"{text} The scores lean to one side, so treat this as a rough guide."
+            text = f"{text} The values lean to one side, so treat this as a rough guide."
         elif depth in {ExplanationDepth.PLAIN, ExplanationDepth.BRIDGE}:
             text = (
-                f"{text} The scores depart from a bell shape, so the result is a rough guide."
+                f"{text} The values depart from a bell shape, so the result is a rough guide."
             )
         else:
+            wx_msg = (
+                f"Wilcoxon W gives p = {wx_p}"
+                if wx_p
+                else "enable Wilcoxon rank to cross-check without assuming normality"
+            )
             text = (
-                f"{text} The normality check is {context['shapiro_p']}, so prefer a large sample "
-                "or a rank-based check before relying on the interval."
+                f"{text} Shapiro-Wilk p = {context['shapiro_p']}; {wx_msg}."
             )
     return text

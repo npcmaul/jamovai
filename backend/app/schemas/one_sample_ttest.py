@@ -9,6 +9,7 @@ class OneSampleTTestOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     student_t: bool = True
+    wilcoxon: bool = False
     cohens_d: bool = True
     shapiro_wilk: bool = True
     descriptives: bool = True
@@ -34,17 +35,19 @@ class OneSampleTTestRequest(BaseModel):
 class OneSampleTTestRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    test_key: Literal["student"] = "student"
+    test_key: Literal["student", "wilcoxon"] = "student"
     test_name: str
     statistic: float
-    df: float
+    df: float | None = None
     p_value: float
-    mean: float
-    sd: float
-    se: float
-    ci_low: float
-    ci_high: float
+    mean: float | None = None
+    sd: float | None = None
+    se: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
     cohens_d: float | None = None
+    hl_diff: float | None = None
+    rank_biserial_r: float | None = None
 
 
 class OneSampleTTestDiagnostics(BaseModel):
@@ -52,6 +55,7 @@ class OneSampleTTestDiagnostics(BaseModel):
 
     shapiro_p: float | None = None
     normality_violated: bool | None = None
+    recommended_test: Literal["student", "wilcoxon"] = "student"
 
 
 class OneSampleTTestAnalysisMetadata(BaseModel):

@@ -18,12 +18,14 @@ export function OneSampleTTestPane() {
   const { t } = useT();
   const result = useWorkspaceStore((state) => state.oneSampleResult);
   const columns = useWorkspaceStore((state) => state.columns);
+  const oneSampleOptions = useWorkspaceStore((state) => state.oneSampleOptions);
+  const toggleOneSampleOption = useWorkspaceStore((state) => state.toggleOneSampleOption);
   const isRunning = useWorkspaceStore((state) => state.isOneSampleRunning);
   const error = useWorkspaceStore((state) => state.oneSampleError);
   const activeTarget = useExplainStore((state) => state.activeTarget);
   const [isSyntaxOpen, setIsSyntaxOpen] = useState(false);
-  const isActive = (id: string, label: string) =>
-    activeTarget?.id === id && activeTarget.label === label ? "true" : undefined;
+  const isActive = (id: string | undefined, label: string) =>
+    activeTarget?.id === id && activeTarget?.label === label ? "true" : undefined;
 
   const sectionLabel = t("os.resSection");
 
@@ -39,12 +41,21 @@ export function OneSampleTTestPane() {
 
   const { analysis, ttest_rows: rows, assumptions, descriptives, diagnostics, notes } = result;
   const display = formatVariableDisplay(analysis.variable, columns);
-  const row = rows[0];
+  const row = rows.find((r) => r.test_key === "student");
+  const wx = rows.find((r) => r.test_key === "wilcoxon");
   const shapiro = assumptions.shapiro_wilk;
   const showNormalityAlert = diagnostics.normality_violated === true;
-  const showEffectOnly = !row && analysis.options.cohens_d && result.cohens_d !== null;
+  const showEffectOnly = rows.length === 0 && analysis.options.cohens_d && result.cohens_d !== null;
+  const hasParametric = row !== undefined;
+  const hasWilcoxon = wx !== undefined;
+  const hasSmallWxCi = wx !== undefined && wx.ci_low === null;
+  const hasEffectSize = rows.some(
+    (r) => r.cohens_d !== null || (r.rank_biserial_r !== null && r.rank_biserial_r !== undefined),
+  );
+  const isRec = (isWx: boolean) =>
+    isWx && diagnostics.recommended_test === "wilcoxon" && showNormalityAlert;
   const hasAnySection =
-    Boolean(row) ||
+    rows.length > 0 ||
     showEffectOnly ||
     (analysis.options.descriptives && descriptives.length > 0) ||
     Boolean(shapiro) ||
@@ -57,6 +68,13 @@ export function OneSampleTTestPane() {
   const ciLabel = t("os.ciLabel");
   const dLabel = t("os.dLabel");
   const shapiroLabel = t("os.shapiroLabel");
+  const ex = (id: string, label: string, value: string | undefined, parent = tableParent) => ({
+    "data-explain-kind": "table_cell" as const,
+    "data-explain-label": label,
+    "data-explain-parent": parent,
+    ...(value !== undefined ? { "data-explain-value": value } : {}),
+    "data-explain-active": isActive(id, label),
+  });
 
   return (
     <article data-testid="one-sample-results" data-explain-section={sectionLabel} className="space-y-8">
@@ -81,15 +99,44 @@ export function OneSampleTTestPane() {
       {showNormalityAlert && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-lg border px-3 py-2 text-xs"
+          data-explain-id="one_sample.assumptions.shapiro.badge"
+          data-explain-kind="diagnostic_badge"
+          data-explain-label={t("ind.shapiroViolLabel")}
+          data-explain-parent={assumpParent}
+          data-explain-value={String(diagnostics.shapiro_p ?? "")}
+          data-explain-active={isActive("one_sample.assumptions.shapiro.badge", t("ind.shapiroViolLabel"))}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
           style={{ backgroundColor: "var(--warn-bg)", borderColor: "var(--warn-border)", color: "var(--warn-ink)" }}
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>{t("os.warn")}</p>
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>{t("os.warn")}</p>
+          </div>
+          {!oneSampleOptions.wilcoxon && !analysis.options.wilcoxon && (
+            <button
+              type="button"
+              data-testid="enable-one-sample-wilcoxon-button"
+              data-explain-id="one_sample.option.wilcoxon"
+              data-explain-kind="option_control"
+              data-explain-label={t("os.wxOpt")}
+              data-explain-parent={assumpParent}
+              data-explain-value={String(oneSampleOptions.wilcoxon)}
+              data-explain-active={isActive("one_sample.option.wilcoxon", t("os.wxOpt"))}
+              onClick={(e) => {
+                if (!e.ctrlKey && !e.metaKey && !useWorkspaceStore.getState().oneSampleOptions.wilcoxon) {
+                  toggleOneSampleOption("wilcoxon");
+                }
+              }}
+              style={{ backgroundColor: "var(--accent-indigo)", color: "var(--accent-fg)" }}
+              className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-90"
+            >
+              {t("os.enableWx")}
+            </button>
+          )}
         </div>
       )}
 
-      {row && (
+      {rows.length > 0 && (
         <section className="space-y-3">
           <h3 className="text-sm font-semibold">{t("os.title")}</h3>
           <div className="overflow-x-auto">
@@ -97,72 +144,128 @@ export function OneSampleTTestPane() {
               <thead>
                 <tr>
                   <th>{t("ws.test")}</th>
-                  <th>t</th>
-                  <th>df</th>
+                  <th>{hasWilcoxon ? (hasParametric ? t("os.statBoth") : "W") : "t"}</th>
+                  {hasParametric && <th>df</th>}
                   <th>p</th>
-                  <th>Mean</th>
-                  <th>SD</th>
-                  <th>SE</th>
+                  <th>{hasWilcoxon ? (hasParametric ? t("os.meanHl") : "HL") : "Mean"}</th>
+                  {hasParametric && <th>SD</th>}
+                  {hasParametric && <th>SE</th>}
                   <th>95% CI</th>
-                  {row.cohens_d !== null && <th>Cohen's d</th>}
+                  {hasEffectSize && (
+                    <th>{hasWilcoxon ? (hasParametric ? t("ws.effectSize") : t("ind.rankBisCol")) : "Cohen's d"}</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td>{row.test_name}</td>
-                  {(
-                    [
-                      ["one_sample.results.t", t("os.tLabel"), row.statistic, formatNum(row.statistic, 3)],
-                      ["one_sample.results.df", t("os.dfLabel"), row.df, formatNum(row.df, 0)],
-                      ["one_sample.results.p", t("os.pLabel"), row.p_value, formatPValue(row.p_value)],
-                      ["one_sample.results.mean", t("os.meanLabel"), row.mean, formatNum(row.mean, 3)],
-                      ["one_sample.results.sd", t("os.sdLabel"), row.sd, formatNum(row.sd, 3)],
-                      ["one_sample.results.se", t("os.seLabel"), row.se, formatNum(row.se, 3)],
-                    ] as const
-                  ).map(([id, label, value, text]) => (
-                    <td
-                      key={id}
-                      data-explain-id={id}
-                      data-explain-kind="table_cell"
-                      data-explain-label={label}
-                      data-explain-parent={tableParent}
-                      data-explain-value={String(value)}
-                      data-explain-active={isActive(id, label)}
-                      style={id.endsWith(".p") && value < 0.05 ? { color: "var(--ok-ink)" } : undefined}
-                      className={id.endsWith(".p") && value < 0.05 ? "font-semibold" : undefined}
-                    >
-                      {text}
-                    </td>
-                  ))}
-                  <td
-                    data-explain-id="one_sample.results.ci"
-                    data-explain-kind="table_cell"
-                    data-explain-label={ciLabel}
-                    data-explain-parent={tableParent}
-                    data-explain-value={`[${formatNum(row.ci_low, 2)}, ${formatNum(row.ci_high, 2)}]`}
-                    data-explain-active={isActive("one_sample.results.ci", ciLabel)}
-                  >
-                    [{formatNum(row.ci_low, 2)}, {formatNum(row.ci_high, 2)}]
-                  </td>
-                  {row.cohens_d !== null && (
-                    <td
-                      data-explain-id="one_sample.results.cohens_d"
-                      data-explain-kind="table_cell"
-                      data-explain-label={dLabel}
-                      data-explain-parent={tableParent}
-                      data-explain-value={String(row.cohens_d)}
-                      data-explain-active={isActive("one_sample.results.cohens_d", dLabel)}
-                    >
-                      {formatNum(row.cohens_d, 3)}
-                    </td>
-                  )}
-                </tr>
+                {rows.map((r) => {
+                  const isWx = r.test_key === "wilcoxon";
+                  const rec = isRec(isWx);
+                  const statId = isWx ? "one_sample.results.wilcoxon.w" : "one_sample.results.t";
+                  const dfId = isWx ? undefined : "one_sample.results.df";
+                  const pId = isWx ? "one_sample.results.wilcoxon.p" : "one_sample.results.p";
+                  const locId = isWx ? "one_sample.results.wilcoxon.hl_diff" : "one_sample.results.mean";
+                  const ciId = isWx ? "one_sample.results.wilcoxon.ci" : "one_sample.results.ci";
+                  const effectId = isWx
+                    ? "one_sample.results.wilcoxon.rank_biserial_r"
+                    : "one_sample.results.cohens_d";
+                  const ciText =
+                    r.ci_low !== null && r.ci_high !== null
+                      ? `[${formatNum(r.ci_low, 2)}, ${formatNum(r.ci_high, 2)}]`
+                      : undefined;
+                  const locVal = isWx ? r.hl_diff : r.mean;
+                  const locLabel = isWx ? t("os.wxHlLabel") : t("os.meanLabel");
+                  const effectVal = isWx ? (r.rank_biserial_r ?? null) : r.cohens_d;
+                  const effectLabel = isWx ? t("os.wxRLabel") : dLabel;
+                  return (
+                    <tr key={r.test_key} style={rec ? { backgroundColor: "var(--warn-bg)" } : undefined}>
+                      <td>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>{r.test_name}</span>
+                          {rec && (
+                            <span
+                              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" }}
+                              className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                            >
+                              {t("ind.recommended")}
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td data-explain-id={statId} {...ex(statId, isWx ? t("os.wxLabel") : t("os.tLabel"), String(r.statistic))}>
+                        {formatNum(r.statistic, isWx ? 1 : 3)}
+                      </td>
+                      {hasParametric && (
+                        dfId ? (
+                          <td data-explain-id={dfId} {...ex(dfId, t("os.dfLabel"), r.df !== null ? String(r.df) : undefined)}>
+                            {r.df !== null ? formatNum(r.df, 0) : "—"}
+                          </td>
+                        ) : (
+                          <td>—</td>
+                        )
+                      )}
+                      <td
+                        data-explain-id={pId}
+                        {...ex(pId, isWx ? t("os.wxPLabel") : t("os.pLabel"), String(r.p_value))}
+                        style={r.p_value < 0.05 ? { color: "var(--ok-ink)" } : undefined}
+                        className={r.p_value < 0.05 ? "font-semibold" : undefined}
+                      >
+                        {formatPValue(r.p_value)}
+                      </td>
+                      <td data-explain-id={locId} {...ex(locId, locLabel, locVal !== null ? String(locVal) : undefined)}>
+                        {locVal !== null ? formatNum(locVal, 3) : "—"}
+                      </td>
+                      {hasParametric && (
+                        isWx ? (
+                          <td>—</td>
+                        ) : (
+                          <td data-explain-id="one_sample.results.sd" {...ex("one_sample.results.sd", t("os.sdLabel"), r.sd !== null ? String(r.sd) : undefined)}>
+                            {r.sd !== null ? formatNum(r.sd, 3) : "—"}
+                          </td>
+                        )
+                      )}
+                      {hasParametric && (
+                        isWx ? (
+                          <td>—</td>
+                        ) : (
+                          <td data-explain-id="one_sample.results.se" {...ex("one_sample.results.se", t("os.seLabel"), r.se !== null ? String(r.se) : undefined)}>
+                            {r.se !== null ? formatNum(r.se, 3) : "—"}
+                          </td>
+                        )
+                      )}
+                      <td data-explain-id={ciId} {...ex(ciId, isWx ? t("os.wxCiLabel") : ciLabel, ciText)}>
+                        {ciText ?? "—"}
+                      </td>
+                      {hasEffectSize && (
+                        <td data-explain-id={effectId} {...ex(effectId, effectLabel, effectVal !== null ? String(effectVal) : undefined)}>
+                          {effectVal === null ? "—" : hasWilcoxon && hasParametric ? (
+                            isWx ? <>r<sub>rb</sub> = {formatNum(effectVal, 3)}</> : <>d = {formatNum(effectVal, 3)}</>
+                          ) : formatNum(effectVal, 3)}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
-            {t("os.note", { value: formatNum(analysis.test_value, 3) })}
-          </p>
+          {hasParametric && (
+            <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
+              {t("os.note", { value: formatNum(analysis.test_value, 3) })}
+            </p>
+          )}
+          {wx && (() => {
+            const rawPseudo = analysis.test_value + (wx.hl_diff ?? 0);
+            const pseudo = rawPseudo === 0 ? 0 : rawPseudo;
+            return (
+              <p style={{ color: "var(--ink-muted)" }} className="text-[11px]">
+                {t("os.wxNote", {
+                  value: formatNum(analysis.test_value, 3),
+                  small: hasSmallWxCi ? t("os.smallCi") : "",
+                  pseudo: formatNum(pseudo, 3),
+                })}
+              </p>
+            );
+          })()}
         </section>
       )}
 

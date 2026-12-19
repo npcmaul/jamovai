@@ -19,8 +19,10 @@ def build_wilcoxon_concepts(scope: Literal["paired", "one_sample"]) -> dict[str,
     item_p = "pair's change" if is_p else "score's gap from the target"
     items_p = "changes" if is_p else "gaps from the target"
     zero_w = "zero" if is_p else "the target"
+    null_w = "zero shift" if is_p else "median = test value"
     scale = "within-row differences" if is_p else "scores relative to test value"
-    hl_d = "median Walsh average" if is_p else "Hodges-Lehmann pseudomedian"
+    hl_d = "median Walsh average" if is_p else "median Walsh gap from test value"
+    r_lbl = "Matched-Pairs Rank-Biserial r" if is_p else "Rank-Biserial r"
     t_lbl = "paired t-test" if is_p else "one-sample t-test"
     return {
         "option_wilcoxon": ConceptText(
@@ -45,7 +47,7 @@ def build_wilcoxon_concepts(scope: Literal["paired", "one_sample"]) -> dict[str,
             f"Wilcoxon p tells how often this rank balance occurs by luck around {zero_w}.",
             "Shuffling signs by coin toss gives {wx_p} for how surprising this balance is.",
             "{label}{v_par} is two-sided Wilcoxon p (W+ = {wx_w}, shift = {wx_hl}).",
-            "{label}{v_par} is two-sided Wilcoxon p (" + f"{zero_w}; W+={{wx_w}}, r={{wx_r}}).",
+            "{label}{v_par} is two-sided Wilcoxon p (" + f"{null_w}; W+={{wx_w}}, r={{wx_r}}).",
         ),
         "wilcoxon_hl": ConceptText(
             "Pair up shifts and pick the middle typical change. Calm under wild jumps.",
@@ -56,10 +58,10 @@ def build_wilcoxon_concepts(scope: Literal["paired", "one_sample"]) -> dict[str,
             "{label}{v_par} is exact Walsh Hodges-Lehmann over non-zero d{wx_ci_par}.",
         ),
         "wilcoxon_ci": ConceptText(
-            f"Two guardrails around the typical shift. If {zero_w} stays out, shift is real.",
+            "Two guardrails around the typical shift. If zero stays out, shift is real.",
             "A safe bracket around the typical shift. Narrow brackets show steady data.",
             "Shape-free 95% bracket for the shift; needs 6+ non-zero pairs.",
-            f"Rank guardrails{{wx_ci_par}} around {{wx_hl}}; missing {zero_w} backs a shift.",
+            "Rank guardrails{wx_ci_par} around {wx_hl}; missing zero backs a shift.",
             "{label}{wx_ci_par} is the 95% CI around shift {wx_hl} (needs m >= 6).",
             "{label}{wx_ci_par} inverts Wilcoxon signed-rank via Walsh order stats (needs m >= 6).",
         ),
@@ -67,7 +69,7 @@ def build_wilcoxon_concepts(scope: Literal["paired", "one_sample"]) -> dict[str,
             "Tug-of-war meter from minus one to plus one. Ends mean all lean one way.",
             "Balance bar from minus one to plus one; zero is even, ends are one-sided.",
             "Rank-Biserial r effect size (-1 to +1): 0.1 small, 0.3 med, 0.5+ large.",
-            "Matched-Pairs Rank-Biserial r ({wx_r}) shows net rank share favoring one side.",
+            f"{r_lbl} ({{wx_r}}) shows net rank share favoring one side.",
             "{label}{v_par} is Rank-Biserial r = (2*W+/S) - 1 (0.1/0.3/0.5).",
             "{label}{v_par} is Kerby r = (W+ - W-) / (m(m+1)/2) over non-zero d (p={wx_p}).",
         ),

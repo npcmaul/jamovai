@@ -60,8 +60,12 @@ ONE_SAMPLE_RULE = (
     "mention Levene's test, independent groups, paired differences, Welch's F, or eta/omega "
     "squared. Read the live numbers from results_summary (one_sample_t, one_sample_df, "
     "one_sample_p, one_sample_mean, one_sample_sd, one_sample_se, one_sample_ci_low, "
-    "one_sample_ci_high, one_sample_d, one_sample_test_value), diagnostics, and target.value when "
-    "present. When normality_violated is true, note that the values depart from a bell shape."
+    "one_sample_ci_high, one_sample_d, one_sample_test_value, wilcoxon_w, wilcoxon_p, "
+    "wilcoxon_hl, wilcoxon_ci_low, wilcoxon_ci_high, rank_biserial_r), diagnostics, and "
+    "target.value when present. Wilcoxon Hodges-Lehmann and its CI are on the difference scale "
+    "(value minus test value); add the test value to read the pseudomedian. When "
+    "normality_violated is true, note that the values depart from a bell shape and suggest "
+    "Wilcoxon W."
 )
 
 CORRELATION_RULE = (
@@ -107,7 +111,8 @@ _TECH_RULES = {
         "Step up in technical precision beyond previous_explanation. Include the sample "
         "mean minus the test value, the one-sample degrees of freedom (n minus 1), the "
         "standard error of the mean, the t ratio, the 95 percent confidence interval, "
-        "and Cohen's d."
+        "and Cohen's d. When Wilcoxon is present, include W+, Walsh Hodges-Lehmann gap on the "
+        "difference scale, its distribution-free 95 percent CI, and Rank-Biserial r."
     ),
     "correlation_matrix": (
         "Step up in technical precision beyond previous_explanation. Explain pairwise complete "
@@ -243,7 +248,7 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
                 "Kid-friendly ANOVA rule: if the teams spread out unevenly, simply say to trust "
                 "the fairer overall check instead of the classic one."
             )
-        elif test_id == "paired_ttest" and is_eli5:
+        elif test_id in {"paired_ttest", "one_sample_ttest"} and is_eli5:
             directives.append(
                 "Kid-friendly safety rule: never say Wilcoxon, Hodges-Lehmann, rank-biserial, "
                 "pseudomedian, or non-parametric."

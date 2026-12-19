@@ -6,7 +6,13 @@ import { isNumericOutcomeColumn, type OneSampleTTestOptions } from "../types/api
 import { OptionCheckboxGroup, type OptionSpec } from "./OptionCheckboxGroup";
 
 const GROUPS: { titleKey: TranslationKey; items: OptionSpec<keyof OneSampleTTestOptions>[] }[] = [
-  { titleKey: "ws.test", items: [{ key: "student_t", labelKey: "ws.studentT", hintKey: "os.tHint", explainId: "one_sample.option.student_t" }] },
+  {
+    titleKey: "ws.test",
+    items: [
+      { key: "student_t", labelKey: "ws.studentT", hintKey: "os.tHint", explainId: "one_sample.option.student_t" },
+      { key: "wilcoxon", labelKey: "os.wx", hintKey: "os.wxHint", explainId: "one_sample.option.wilcoxon", explainLabelKey: "os.wxOpt" },
+    ],
+  },
   { titleKey: "ws.effectSize", items: [{ key: "cohens_d", labelKey: "os.d", hintKey: "os.dHint", explainId: "one_sample.option.cohens_d" }] },
   { titleKey: "ws.assumptions", items: [{ key: "shapiro_wilk", labelKey: "ws.shapiroShort", hintKey: "os.shapiroHint", explainId: "one_sample.option.shapiro_wilk" }] },
   { titleKey: "ws.descriptives", items: [{ key: "descriptives", labelKey: "ws.descriptives", hintKey: "os.descHint", explainId: "one_sample.option.descriptives" }] },

@@ -254,10 +254,10 @@ const ONE_SAMPLE_RESULT: OneSampleTTestResponse = {
     n_total: 48,
     n_used: 48,
     n_missing: 0,
-    options: { student_t: true, cohens_d: true, shapiro_wilk: true, descriptives: true, boxplot: false },
+    options: { student_t: true, wilcoxon: false, cohens_d: true, shapiro_wilk: true, descriptives: true, boxplot: false },
   },
   ttest_rows: [
-    { test_key: "student", test_name: "Student's t", statistic: 2.1, df: 47, p_value: 0.041, mean: 79.4, sd: 14.5, se: 2.09, ci_low: 75.18, ci_high: 83.62, cohens_d: 0.303 },
+    { test_key: "student", test_name: "Student's t", statistic: 2.1, df: 47, p_value: 0.041, mean: 79.4, sd: 14.5, se: 2.09, ci_low: 75.18, ci_high: 83.62, cohens_d: 0.303, hl_diff: null, rank_biserial_r: null },
   ],
   cohens_d: 0.303,
   assumptions: {

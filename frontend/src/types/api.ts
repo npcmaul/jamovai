@@ -517,6 +517,7 @@ export interface PairedTTestResponse {
 
 export interface OneSampleTTestOptions {
   student_t: boolean;
+  wilcoxon: boolean;
   cohens_d: boolean;
   shapiro_wilk: boolean;
   descriptives: boolean;
@@ -531,22 +532,25 @@ export interface OneSampleTTestRequest {
 }
 
 export interface OneSampleTTestRow {
-  test_key: "student";
+  test_key: "student" | "wilcoxon";
   test_name: string;
   statistic: number;
-  df: number;
+  df: number | null;
   p_value: number;
-  mean: number;
-  sd: number;
-  se: number;
-  ci_low: number;
-  ci_high: number;
+  mean: number | null;
+  sd: number | null;
+  se: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
   cohens_d: number | null;
+  hl_diff: number | null;
+  rank_biserial_r: number | null;
 }
 
 export interface OneSampleTTestDiagnosticsResult {
   shapiro_p: number | null;
   normality_violated: boolean | null;
+  recommended_test?: "student" | "wilcoxon";
 }
 
 export interface OneSampleTTestAnalysisMetadata {
