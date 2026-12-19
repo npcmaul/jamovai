@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import subprocess
+import sys
+import warnings
+from pathlib import Path
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.schemas.regression import LinearRegressionOptions, LinearRegressionRequest
+from app.stats import regression_diagnostics
 from app.stats.datasets import DatasetRegistry, parse_csv_bytes
 from app.stats.engine import SciPyStatsEngine
 
@@ -147,3 +153,133 @@ def test_linear_regression_api_and_extra_field_rejection() -> None:
     assert response.json()["analysis"]["test_id"] == "linear_regression"
     payload["unexpected"] = True
     assert client.post("/api/analyze/linear-regression", json=payload).status_code == 422
+
+
+def test_diagnostics_are_deterministic_and_generated_syntax_executes(tmp_path: Path) -> None:
+    dataset = _record()
+    result = SciPyStatsEngine().run_linear_regression(dataset, _request())
+    diagnostics = result.diagnostics
+
+    assert diagnostics.shapiro_w is not None
+    assert diagnostics.shapiro_p is not None
+    assert diagnostics.breusch_pagan is not None
+    assert diagnostics.breusch_pagan_df == 2
+    assert diagnostics.breusch_pagan_p is not None
+    assert diagnostics.durbin_watson is not None
+    assert diagnostics.autocorrelation is not None
+    assert diagnostics.durbin_watson_p is not None
+    assert diagnostics.durbin_watson_reps == 1000
+    assert diagnostics.durbin_watson_seed == 20260
+    assert [term.predictor for term in diagnostics.collinearity] == ["x", "group"]
+    assert all(np.isfinite(term.gvif) for term in diagnostics.collinearity)
+
+    repeated = SciPyStatsEngine().run_linear_regression(dataset, _request())
+    assert repeated.diagnostics.durbin_watson_p == diagnostics.durbin_watson_p
+    assert "statsmodels" not in result.python_syntax
+    assert "STANDARDIZED = True" in result.python_syntax
+    compile(result.python_syntax, "<linear-regression>", "exec")
+    csv_path = tmp_path / "reg.csv"
+    csv_path.write_text(_csv(), encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, "-W", "error", "-c", result.python_syntax, str(csv_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert f"R2={result.r_squared:.6g}" in completed.stdout
+    assert "Breusch-Pagan (Koenker)" in completed.stdout
+    assert "Durbin-Watson" in completed.stdout
+    assert "GVIF^(1/(2df))" in completed.stdout
+    assert f"p={diagnostics.durbin_watson_p:.6g}" in completed.stdout
+
+
+def test_regression_diagnostics_fit_within_reactive_budget_on_500_rows() -> None:
+    rows = ["x,y"]
+    for i in range(500):
+        x = i / 10
+        residual = ((i * 37) % 19 - 9) * (1 + i / 500)
+        rows.append(f"{x},{3 + 0.25 * x + residual}")
+    dataset = parse_csv_bytes(
+        ("\n".join(rows) + "\n").encode(),
+        dataset_id="reg-500",
+        name="reg-500.csv",
+    )
+    request = LinearRegressionRequest(
+        dataset_id="reg-500",
+        dependent_var="y",
+        covariates=["x"],
+    )
+
+    result = SciPyStatsEngine().run_linear_regression(dataset, request)
+
+    assert result.analysis.n_used == 500
+    assert result.diagnostics.durbin_watson_p is not None
+    assert result.compute_ms < 150.0
+
+
+def test_large_regression_bootstrap_uses_bounded_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    n = 30_000
+    predictors = np.column_stack((np.ones(n), np.linspace(-1.0, 1.0, n)))
+    residuals = np.sin(np.arange(n) * 0.13)
+    real_default_rng = np.random.default_rng
+    batch_shapes: list[tuple[int, ...]] = []
+
+    class RecordingRng:
+        def __init__(self, seed: int):
+            self.rng = real_default_rng(seed)
+
+        def integers(self, low: int, high: int, size: tuple[int, ...]) -> np.ndarray:
+            batch_shapes.append(size)
+            return self.rng.integers(low, high, size=size)
+
+    monkeypatch.setattr(
+        regression_diagnostics.np.random,
+        "default_rng",
+        lambda seed: RecordingRng(seed),
+    )
+    result = regression_diagnostics.compute_regression_diagnostics(
+        predictors,
+        residuals,
+        {"x": [0]},
+    )
+
+    assert result.durbin_watson_p is not None
+    assert len(batch_shapes) == regression_diagnostics.DW_BOOTSTRAP_REPS // 8
+    assert max(shape[1] for shape in batch_shapes) == 8
+
+
+def test_extreme_finite_outcomes_keep_api_and_generated_ci_safe(tmp_path: Path) -> None:
+    dataset = parse_csv_bytes(
+        b"x,y\n0,1e308\n1,0\n2,1e308\n3,0\n",
+        dataset_id="extreme",
+        name="extreme.csv",
+    )
+    request = LinearRegressionRequest(
+        dataset_id="extreme",
+        dependent_var="y",
+        covariates=["x"],
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        result = SciPyStatsEngine().run_linear_regression(dataset, request)
+
+    assert any(
+        coefficient.ci_low is None or coefficient.ci_high is None
+        for coefficient in result.coefficients
+    )
+    csv_path = tmp_path / "extreme.csv"
+    csv_path.write_text("x,y\n0,1e308\n1,0\n2,1e308\n3,0\n", encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, "-W", "error", "-c", result.python_syntax, str(csv_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "95% CI=[" in completed.stdout
+    assert "NA]" in completed.stdout
+    assert "inf" not in completed.stdout.lower()

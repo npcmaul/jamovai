@@ -36,6 +36,33 @@ class RegressionCoefficient(BaseModel):
     standardized_beta: float | None = None
 
 
+class CollinearityTerm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    predictor: str
+    df: int
+    gvif: float
+    tolerance: float
+    gvif_adjusted: float
+
+
+class RegressionDiagnostics(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shapiro_w: float | None = None
+    shapiro_p: float | None = None
+    breusch_pagan: float | None = None
+    breusch_pagan_df: int
+    breusch_pagan_p: float | None = None
+    durbin_watson: float | None = None
+    autocorrelation: float | None = None
+    durbin_watson_p: float | None = None
+    durbin_watson_reps: int
+    durbin_watson_seed: int
+    collinearity: list[CollinearityTerm]
+    notes: list[str]
+
+
 class LinearRegressionAnalysis(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -64,5 +91,7 @@ class LinearRegressionResponse(BaseModel):
     df_model: int
     df_residual: int
     rmse: float
+    diagnostics: RegressionDiagnostics
+    python_syntax: str
     notes: list[str]
     compute_ms: float

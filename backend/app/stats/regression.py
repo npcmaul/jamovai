@@ -13,8 +13,22 @@ from app.schemas.regression import (
 )
 from app.stats.datasets import DatasetRecord
 from app.stats.primitives import canonical_group_key, to_finite_float
+from app.stats.regression_diagnostics import (
+    DW_BOOTSTRAP_REPS,
+    DW_BOOTSTRAP_SEED,
+    compute_regression_diagnostics,
+)
+from app.stats.syntax import build_syntax_metadata, generate_linear_regression_syntax
 
 MAX_FACTOR_LEVELS = 20
+
+
+def _unscale(value: float, scale: float) -> float | None:
+    value, scale = float(value), float(scale)
+    unscaled = value * scale
+    if not np.isfinite(unscaled) or (unscaled == 0.0 and value != 0.0):
+        return None
+    return unscaled
 
 
 def compute_linear_regression(
@@ -151,14 +165,14 @@ def compute_linear_regression(
                     if level is not None
                     else None
                 ),
-                estimate=float(estimate * y_scale),
-                standard_error=float(se * y_scale) if se is not None else None,
+                estimate=float(float(estimate) * y_scale) + 0.0,
+                standard_error=_unscale(se, y_scale) if se is not None else None,
                 statistic=float(statistics[i]) if p_value is not None else None,
                 p_value=p_value,
-                ci_low=float((estimate - critical * standard_errors[i]) * y_scale)
+                ci_low=_unscale(estimate - critical * standard_errors[i], y_scale)
                 if se is not None
                 else None,
-                ci_high=float((estimate + critical * standard_errors[i]) * y_scale)
+                ci_high=_unscale(estimate + critical * standard_errors[i], y_scale)
                 if se is not None
                 else None,
                 standardized_beta=(
@@ -169,6 +183,26 @@ def compute_linear_regression(
             )
         )
 
+    term_columns: dict[str, list[int]] = {}
+    for index, predictor in enumerate(feature_predictors):
+        term_columns.setdefault(predictor, []).append(index)
+    diagnostics = compute_regression_diagnostics(x, residuals, term_columns)
+    meta = build_syntax_metadata(dataset, [request.dependent_var, *predictors])
+    python_syntax = generate_linear_regression_syntax(
+        dataset_name=dataset.summary.name,
+        dependent_var=request.dependent_var,
+        covariates=list(covariates),
+        factors=list(factors),
+        numeric_factors=[name for name in factors if columns[name].kind == "numeric"],
+        reference_levels=references,
+        standardized_beta=request.options.standardized_beta,
+        dw_reps=DW_BOOTSTRAP_REPS,
+        dw_seed=DW_BOOTSTRAP_SEED,
+        column_renames=meta.column_renames,
+        variable_labels=meta.variable_labels,
+        value_labels=meta.value_labels,
+        measure_types=meta.measure_types,
+    )
     notes = []
     if n_used < n_total:
         notes.append(f"{n_total - n_used} rows excluded by listwise deletion.")
@@ -199,6 +233,8 @@ def compute_linear_regression(
         df_model=df_model,
         df_residual=df_resid,
         rmse=rmse,
+        diagnostics=diagnostics,
+        python_syntax=python_syntax,
         notes=notes,
         compute_ms=round((time.perf_counter() - start) * 1000.0, 3),
     )

@@ -19,7 +19,7 @@ Milestone 1 (`S1.1`-`S1.8`), Milestone 2 (`S2.1`-`S2.3`), and Milestone 3 (`S3.1
 | `S4.3.b` | T-Tests -> One-Sample Non-Parametric Parity (Wilcoxon Signed-Rank reusing shared primitives + Explain) | `S4.3.a` | `<= 400` LoC | `PASS` |
 | `S4.4` | ANOVA -> One-Way Non-Parametric Parity (Kruskal-Wallis + DSCF Post-Hoc + Explain) | `S4.3.b` | `<= 400` LoC | `PASS` |
 | `S4.5.a` | Regression -> Linear Regression OLS backend, reference-coded factors, complete-case handling & coefficient estimates | `S4.4` | `<= 400` LoC | `PASS` |
-| `S4.5.b` | Regression -> OLS diagnostics & runnable Python syntax (residual normality, heteroskedasticity, autocorrelation, VIF) | `S4.5.a` | `<= 400` LoC | `TODO` |
+| `S4.5.b` | Regression -> OLS diagnostics & runnable Python syntax (residual normality, heteroskedasticity, autocorrelation, VIF) | `S4.5.a` | `<= 400` LoC | `PASS` |
 | `S4.5.c` | Regression -> Linear Regression UI, APA tables & residual/scatter SVG | `S4.5.b` | `<= 400` LoC | `TODO` |
 | `S4.5.d` | Regression -> Linear Regression Click-to-Explain (5 depths + privacy) | `S4.5.c` | `<= 400` LoC | `TODO` |
 
