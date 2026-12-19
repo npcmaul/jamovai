@@ -15,6 +15,7 @@ from app.schemas.correlation import CorrelationMatrixRequest, CorrelationMatrixR
 from app.schemas.descriptives import DescriptivesRequest, DescriptivesResponse
 from app.schemas.one_sample_ttest import OneSampleTTestRequest, OneSampleTTestResponse
 from app.schemas.paired_ttest import PairedTTestRequest, PairedTTestResponse
+from app.schemas.regression import LinearRegressionRequest, LinearRegressionResponse
 from app.schemas.stats import (
     AnalysisMetadata,
     AssumptionsResult,
@@ -42,6 +43,7 @@ from app.stats.primitives import (
     compute_sample_moments,
     to_finite_float,
 )
+from app.stats.regression import compute_linear_regression
 from app.stats.syntax import build_syntax_metadata, generate_independent_ttest_syntax
 
 
@@ -90,6 +92,12 @@ class StatsEngine(Protocol):
         request: ChiSquareRequest,
     ) -> ChiSquareResponse: ...
 
+    def run_linear_regression(
+        self,
+        dataset: DatasetRecord,
+        request: LinearRegressionRequest,
+    ) -> LinearRegressionResponse: ...
+
 
 class SciPyStatsEngine:
     """Fast local SciPy/NumPy implementation of StatsEngine."""
@@ -135,6 +143,13 @@ class SciPyStatsEngine:
         request: ChiSquareRequest,
     ) -> ChiSquareResponse:
         return compute_chi_square(dataset, request)
+
+    def run_linear_regression(
+        self,
+        dataset: DatasetRecord,
+        request: LinearRegressionRequest,
+    ) -> LinearRegressionResponse:
+        return compute_linear_regression(dataset, request)
 
     def run_independent_ttest(
         self,
