@@ -505,6 +505,28 @@ def generate_one_way_anova_syntax(
             ]
         )
 
+    if options.kruskal:
+        lines.extend(
+            [
+                "if float(np.ptp(all_values)) == 0.0:",
+                "    kruskal_h, kruskal_p = 0.0, 1.0",
+                "else:",
+                "    kw_res = stats.kruskal(*arrays)",
+                "    kruskal_h, kruskal_p = float(kw_res.statistic), float(kw_res.pvalue)",
+                "print(",
+                "    f'Kruskal-Wallis: H={kruskal_h:.3f}, df={k - 1}, '",
+                "    f'p={kruskal_p:.5f}'",
+                ")",
+            ]
+        )
+        if options.effect_size:
+            lines.extend(
+                [
+                    "epsilon_sq = max(0.0, (kruskal_h - (k - 1)) / (n_total - k))",
+                    "print(f'epsilon squared: {epsilon_sq:.3f}')",
+                ]
+            )
+
     if options.levene:
         lines.extend(
             [
@@ -591,6 +613,37 @@ def generate_one_way_anova_syntax(
                 "        )",
                 "else:",
                 "    print('Games-Howell: NA (a group has zero variance)')",
+            ]
+        )
+
+    if options.dscf:
+        lines.extend(
+            [
+                "def _dscf_pair(left, right):",
+                "    na, nb = left.size, right.size",
+                "    xraw = np.concatenate([left, right])",
+                "    ranks = stats.rankdata(xraw, method='average')",
+                "    ra = float(ranks[:na].sum())",
+                "    rb = float(ranks[na:].sum())",
+                "    u_min = min(",
+                "        ra - na * (na + 1) / 2.0,",
+                "        rb - nb * (nb + 1) / 2.0,",
+                "    )",
+                "    s = na + nb",
+                "    _, counts = np.unique(ranks, return_counts=True)",
+                "    ties = float(np.sum((counts.astype(np.float64) ** 3 - counts) / 12.0))",
+                "    var = (na * nb / (s * (s - 1.0))) * ((s**3 - s) / 12.0 - ties)",
+                "    if var <= 0.0:",
+                "        return ra, 1.0",
+                "    pstat = math.sqrt(2.0) * (u_min - na * nb / 2.0) / math.sqrt(var)",
+                "    p = stats.studentized_range.sf(abs(pstat), k, np.inf)",
+                "    return ra, min(1.0, float(p))",
+                "for i, j in combinations(range(k), 2):",
+                "    w_stat, dscf_p = _dscf_pair(arrays[i], arrays[j])",
+                "    print(",
+                "        f'DSCF {GROUP_LABELS[GROUPS[i]]} - {GROUP_LABELS[GROUPS[j]]}: '",
+                "        f'W={w_stat:.3f}, p={dscf_p:.5f}'",
+                "    )",
             ]
         )
 

@@ -57,6 +57,7 @@ PREFIXED_LITERAL_RE = re.compile(
 QUOTED_LITERAL_RE = re.compile(r'^(?:"([^"]+)"|\'([^\']+)\')$')
 OBJECT_EXPLAIN_ID_RE = re.compile(r"""['"]data-explain-id['"]\s*:""")
 KNOWN_SPREAD_HELPERS: dict[str, tuple[str, ...]] = {
+    "AnovaPane.tsx": ("explainCellProps",),
     "ChiSquareOptionsPanel.tsx": ("optEx",),
     "ChiSquarePane.tsx": ("ex",),
 }
@@ -67,6 +68,10 @@ KNOWN_DYNAMIC_PATTERNS = {
         "`${prefix}.df1`",
         'row.test_key === "welch" ? "anova.results.welch.df2" : `${prefix}.df2`',
         "`${prefix}.p`",
+        "statId",
+        "df1Id",
+        "df2Id",
+        "pId",
         "explainId",
     },
     "BoxplotSVG.tsx": {"spreadId", "medianId"},
@@ -90,8 +95,13 @@ EXPANDED_DYNAMIC_IDS = {
         for test_key in ("fisher", "welch")
         for stat in ("f", "df1", "df2", "p")
     ),
+    *(
+        f"anova.results.kruskal.{stat}"
+        for stat in ("h", "df", "p", "epsilon_sq")
+    ),
     "anova.posthoc.tukey.p",
     "anova.posthoc.games_howell.p",
+    "anova.posthoc.dscf.p",
     *(
         f"{prefix}.plot.boxplot{suffix}"
         for prefix in ("ttest", "descriptives", "anova", "paired", "one_sample")
@@ -320,6 +330,14 @@ def test_no_python_lint_or_type_suppressions_in_backend() -> None:
 def test_all_frontend_explain_ids_resolve_to_dedicated_fallbacks() -> None:
     emitted = _collect_frontend_explain_ids()
     assert "anova.results.welch.df1" in emitted
+    assert "anova.results.kruskal.h" in emitted
+    assert "anova.results.kruskal.df" in emitted
+    assert "anova.results.kruskal.p" in emitted
+    assert "anova.results.kruskal.epsilon_sq" in emitted
+    assert "anova.posthoc.dscf.p" in emitted
+    assert "anova.assumptions.shapiro.badge" in emitted
+    assert "anova.option.kruskal" in emitted
+    assert "anova.option.dscf" in emitted
     assert "anova.assumptions.shapiro.group" in emitted
     assert "ttest.option.mann_whitney" in emitted
     assert "ttest.assumptions.shapiro.badge" in emitted

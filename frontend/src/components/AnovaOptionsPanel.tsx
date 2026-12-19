@@ -9,6 +9,7 @@ type AnovaSpec = OptionSpec<keyof AnovaOptions>;
 const TEST_CHECKBOXES: AnovaSpec[] = [
   { key: "fisher", labelKey: "aov.fisher", hintKey: "aov.fisherHint", explainId: "anova.option.fisher", explainLabelKey: "aov.fisherOpt" },
   { key: "welch", labelKey: "aov.welch", hintKey: "aov.welchHint", explainId: "anova.option.welch", explainLabelKey: "aov.welchOpt" },
+  { key: "kruskal", labelKey: "aov.kruskal", hintKey: "aov.kruskalHint", explainId: "anova.option.kruskal", explainLabelKey: "aov.kruskalOpt" },
 ];
 const EFFECT_CHECKBOXES: AnovaSpec[] = [
   { key: "effect_size", labelKey: "aov.effect", hintKey: "aov.effectHint", explainId: "anova.option.effect_size", explainLabelKey: "aov.effectOpt" },
@@ -20,6 +21,7 @@ const ASSUMPTION_CHECKBOXES: AnovaSpec[] = [
 const POSTHOC_CHECKBOXES: AnovaSpec[] = [
   { key: "tukey", labelKey: "aov.tukey", hintKey: "aov.tukeyHint", explainId: "anova.option.tukey", explainLabelKey: "aov.tukeyOpt" },
   { key: "games_howell", labelKey: "aov.gh", hintKey: "aov.ghHint", explainId: "anova.option.games_howell", explainLabelKey: "aov.ghOpt" },
+  { key: "dscf", labelKey: "aov.dscf", hintKey: "aov.dscfHint", explainId: "anova.option.dscf", explainLabelKey: "aov.dscfOpt" },
 ];
 const PLOT_CHECKBOXES: AnovaSpec[] = [
   { key: "boxplot", labelKey: "ws.boxplot", hintKey: "aov.boxplotHint", explainId: "anova.option.boxplot", explainLabelKey: "ws.boxplotOpt" },

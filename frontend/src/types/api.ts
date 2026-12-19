@@ -381,11 +381,13 @@ export interface DescriptivesResponse {
 export interface AnovaOptions {
   fisher: boolean;
   welch: boolean;
+  kruskal: boolean;
   effect_size: boolean;
   levene: boolean;
   shapiro_wilk: boolean;
   tukey: boolean;
   games_howell: boolean;
+  dscf: boolean;
   boxplot: boolean;
 }
 
@@ -397,24 +399,28 @@ export interface OneWayAnovaRequest {
 }
 
 export interface AnovaTestRow {
-  test_key: "fisher" | "welch";
+  test_key: "fisher" | "welch" | "kruskal";
   test_name: string;
-  f: number;
-  df1: number;
-  df2: number;
+  f?: number | null;
+  df1?: number | null;
+  df2?: number | null;
+  h?: number | null;
+  df?: number | null;
   p_value: number;
   eta_sq: number | null;
   omega_sq: number | null;
+  epsilon_sq?: number | null;
 }
 
 export interface PostHocRow {
-  method: "tukey" | "games_howell";
+  method: "tukey" | "games_howell" | "dscf";
   group_a: string;
   group_b: string;
-  mean_diff: number;
-  se: number;
-  df: number;
-  t: number;
+  mean_diff?: number | null;
+  se?: number | null;
+  df?: number | null;
+  t?: number | null;
+  w?: number | null;
   p_value: number;
 }
 
@@ -423,7 +429,7 @@ export interface AnovaDiagnosticsResult {
   equal_variance_violated: boolean | null;
   shapiro_p_min: number | null;
   normality_violated: boolean | null;
-  recommended_test: "fisher" | "welch" | null;
+  recommended_test: "fisher" | "welch" | "kruskal" | null;
 }
 
 export interface AnovaAnalysisMetadata {

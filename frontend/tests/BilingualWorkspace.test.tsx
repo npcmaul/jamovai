@@ -175,11 +175,13 @@ const ANOVA_RESULT: OneWayAnovaResponse = {
     options: {
       fisher: true,
       welch: true,
+      kruskal: false,
       effect_size: true,
       levene: true,
       shapiro_wilk: true,
       tukey: true,
       games_howell: false,
+      dscf: false,
       boxplot: false,
     },
   },

@@ -241,6 +241,68 @@ def _games_howell_rows(names: list[str], arrays: list[np.ndarray]) -> list[PostH
     return rows
 
 
+def _kruskal_row(
+    arrays: list[np.ndarray],
+    *,
+    with_effect_size: bool,
+) -> AnovaTestRow:
+    k = len(arrays)
+    n_total = sum(int(arr.size) for arr in arrays)
+    all_values = np.concatenate(arrays)
+    if float(np.ptp(all_values)) == 0.0:
+        h_stat, p_val = 0.0, 1.0
+    else:
+        result = scipy_stats.kruskal(*arrays)
+        h_stat = float(result.statistic)
+        p_val = float(result.pvalue)
+    epsilon_sq: float | None = None
+    if with_effect_size:
+        epsilon_sq = max(0.0, (h_stat - (k - 1)) / (n_total - k))
+    return AnovaTestRow(
+        test_key="kruskal",
+        test_name="Kruskal-Wallis",
+        h=h_stat,
+        df=float(k - 1),
+        p_value=p_val,
+        epsilon_sq=epsilon_sq,
+    )
+
+
+def _dscf_pair(left: np.ndarray, right: np.ndarray, k: int) -> tuple[float, float]:
+    na, nb = int(left.size), int(right.size)
+    combined = np.concatenate([left, right])
+    ranks = scipy_stats.rankdata(combined, method="average")
+    rank_a = float(np.sum(ranks[:na]))
+    rank_b = float(np.sum(ranks[na:]))
+    u_min = min(rank_a - na * (na + 1) / 2.0, rank_b - nb * (nb + 1) / 2.0)
+    total = na + nb
+    _, counts = np.unique(ranks, return_counts=True)
+    ties = float(np.sum((counts.astype(np.float64) ** 3 - counts) / 12.0))
+    variance = (na * nb / (total * (total - 1.0))) * ((total**3 - total) / 12.0 - ties)
+    if variance <= 0.0:
+        return rank_a, 1.0
+    pstat = math.sqrt(2.0) * (u_min - na * nb / 2.0) / math.sqrt(variance)
+    p_val = float(scipy_stats.studentized_range.sf(abs(pstat), k, np.inf))
+    return rank_a, min(1.0, p_val)
+
+
+def _dscf_rows(names: list[str], arrays: list[np.ndarray]) -> list[PostHocRow]:
+    k = len(arrays)
+    rows: list[PostHocRow] = []
+    for i, j in combinations(range(k), 2):
+        w_stat, p_val = _dscf_pair(arrays[i], arrays[j], k)
+        rows.append(
+            PostHocRow(
+                method="dscf",
+                group_a=names[i],
+                group_b=names[j],
+                w=w_stat,
+                p_value=p_val,
+            )
+        )
+    return rows
+
+
 def _levene(arrays: list[np.ndarray]) -> LeveneResult:
     k = len(arrays)
     n_total = sum(int(arr.size) for arr in arrays)
@@ -333,12 +395,16 @@ def compute_one_way_anova(
         anova_rows.append(fisher_row)
     if options.welch and not zero_variance:
         anova_rows.append(_welch_row(arrays))
+    if options.kruskal:
+        anova_rows.append(_kruskal_row(arrays, with_effect_size=options.effect_size))
 
     post_hoc: list[PostHocRow] = []
     if options.tukey:
         post_hoc.extend(_tukey_rows(names, arrays, ms_within, df_within))
     if options.games_howell and not zero_variance:
         post_hoc.extend(_games_howell_rows(names, arrays))
+    if options.dscf:
+        post_hoc.extend(_dscf_rows(names, arrays))
 
     levene_result = _levene(arrays) if options.levene else None
     shapiro_result: ShapiroResult | None = None
@@ -359,16 +425,19 @@ def compute_one_way_anova(
     )
 
     equal_variance_violated = levene_result.violated if levene_result is not None else None
+    normality_violated = shapiro_result.violated if shapiro_result is not None else None
+    if normality_violated is True:
+        recommended_test: str | None = "kruskal"
+    elif equal_variance_violated is None:
+        recommended_test = None
+    else:
+        recommended_test = "welch" if equal_variance_violated else "fisher"
     diagnostics = AnovaDiagnostics(
         levene_p=levene_result.p_value if levene_result is not None else None,
         equal_variance_violated=equal_variance_violated,
         shapiro_p_min=shapiro_result.p_min if shapiro_result is not None else None,
-        normality_violated=shapiro_result.violated if shapiro_result is not None else None,
-        recommended_test=(
-            None
-            if equal_variance_violated is None
-            else ("welch" if equal_variance_violated else "fisher")
-        ),
+        normality_violated=normality_violated,
+        recommended_test=recommended_test,
     )
 
     syntax_meta = build_syntax_metadata(dataset, [request.dependent_var, request.grouping_var])

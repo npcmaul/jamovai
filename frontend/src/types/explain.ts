@@ -53,7 +53,7 @@ export interface ExplainDiagnosticsSummary {
   equal_variance_violated?: boolean | null;
   shapiro_p_min?: number | null;
   normality_violated?: boolean | null;
-  recommended_test?: "student" | "welch" | "mann_whitney" | "wilcoxon" | "fisher" | "pearson_chi2" | "fisher_exact" | null;
+  recommended_test?: "student" | "welch" | "mann_whitney" | "wilcoxon" | "fisher" | "kruskal" | "pearson_chi2" | "fisher_exact" | null;
   chi_min_expected?: number | null;
   chi_cells_below_5?: number | null;
   chi_total_cells?: number | null;
@@ -81,6 +81,10 @@ export interface ExplainResultsSummary {
   welch_anova_f?: number | null;
   welch_anova_df2?: number | null;
   welch_anova_p?: number | null;
+  kruskal_h?: number | null;
+  kruskal_df?: number | null;
+  kruskal_p?: number | null;
+  kruskal_epsilon_sq?: number | null;
   eta_sq?: number | null;
   omega_sq?: number | null;
   paired_t?: number | null;

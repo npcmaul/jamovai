@@ -194,6 +194,105 @@ const RESULT: OneWayAnovaResponse = {
   compute_ms: 3.4,
 };
 
+const KRUSKAL_RESULT: OneWayAnovaResponse = {
+  ...RESULT,
+  analysis: {
+    ...RESULT.analysis,
+    options: {
+      ...RESULT.analysis.options,
+      kruskal: true,
+      dscf: true,
+      tukey: true,
+      games_howell: true,
+    },
+  },
+  anova_rows: [
+    ...RESULT.anova_rows,
+    {
+      test_key: "kruskal",
+      test_name: "Kruskal-Wallis",
+      f: null,
+      df1: null,
+      df2: null,
+      h: 7.0,
+      df: 2,
+      p_value: 0.0301973834,
+      eta_sq: null,
+      omega_sq: null,
+      epsilon_sq: 0.8333333333,
+    },
+  ],
+  diagnostics: {
+    levene_p: 0.0157,
+    equal_variance_violated: true,
+    shapiro_p_min: 0.004,
+    normality_violated: true,
+    recommended_test: "kruskal",
+  },
+  post_hoc: [
+    ...RESULT.post_hoc,
+    {
+      method: "dscf",
+      group_a: "Crammed",
+      group_b: "Solo",
+      mean_diff: null,
+      se: null,
+      df: null,
+      t: null,
+      w: 6,
+      p_value: 0.1932252442,
+    },
+    {
+      method: "dscf",
+      group_a: "Crammed",
+      group_b: "Spaced",
+      mean_diff: null,
+      se: null,
+      df: null,
+      t: null,
+      w: 6,
+      p_value: 0.0855425717,
+    },
+  ],
+};
+
+const NORMALITY_RESULT: OneWayAnovaResponse = {
+  ...RESULT,
+  assumptions: {
+    levene: {
+      statistic: 1.2,
+      df1: 2,
+      df2: 45,
+      p_value: 0.25,
+      center: "mean",
+      violated: false,
+    },
+    shapiro_wilk: RESULT.assumptions.shapiro_wilk,
+  },
+  diagnostics: {
+    levene_p: 0.25,
+    equal_variance_violated: false,
+    shapiro_p_min: 0.004,
+    normality_violated: true,
+    recommended_test: "kruskal",
+  },
+};
+
+function seedKruskalWorkspace(): void {
+  seedAnovaWorkspace();
+  useWorkspaceStore.setState({
+    anovaOptions: {
+      ...DEFAULT_ANOVA_OPTIONS,
+      kruskal: true,
+      dscf: true,
+      tukey: true,
+      games_howell: true,
+      boxplot: true,
+    },
+    anovaResult: KRUSKAL_RESULT,
+  });
+}
+
 function seedAnovaWorkspace(): void {
   useWorkspaceStore.setState({
     datasets: [{ id: "study_scores", name: "study_scores.csv", row_count: 49, columns: COLUMNS }],
@@ -339,6 +438,231 @@ describe("One-Way ANOVA workspace slice", () => {
     fireEvent.click(spread, { metaKey: true });
     expect(sentPayloads[2]?.target.id).toBe("anova.plot.boxplot");
     expect(sentPayloads[2]?.target.label).toContain("Boxplot Spread");
+  });
+
+  it("renders the Kruskal-Wallis row, epsilon squared, recommended badge, and DSCF table", () => {
+    seedKruskalWorkspace();
+    render(<App initialEntered />);
+
+    const table = screen.getByTestId("anova-table");
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent);
+    expect(headers).toEqual(["Test", "F / H", "df1 / df", "df2", "p", "η²", "ω²", "ε²"]);
+
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(4);
+    const kruskalRow = rows[3]!;
+    expect(within(kruskalRow).getByText("Kruskal-Wallis")).toBeInTheDocument();
+    expect(within(kruskalRow).getByText("Recommended")).toBeInTheDocument();
+    expect(kruskalRow).toHaveStyle({ backgroundColor: "var(--warn-bg)" });
+    expect(within(kruskalRow).getByText("7.000")).toBeInTheDocument();
+    expect(within(kruskalRow).getByText("0.030")).toBeInTheDocument();
+    expect(within(kruskalRow).getByText("0.833")).toBeInTheDocument();
+    expect(within(kruskalRow).getAllByText("—")).toHaveLength(3);
+    expect(within(table).getAllByText("Recommended")).toHaveLength(1);
+    expect(within(rows[1]!).getAllByText("—").length).toBeGreaterThanOrEqual(1);
+
+    expect(
+      screen.getByText("Normality looks violated, so Kruskal-Wallis H is the safer overall test."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("enable-kruskal-wallis-button")).toBeNull();
+
+    const dscf = screen.getByTestId("anova-posthoc-dscf-table");
+    expect(
+      within(dscf)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual(["Comparison", "W", "p"]);
+    expect(within(dscf).getByText("Crammed − Solo")).toBeInTheDocument();
+    expect(within(dscf).getAllByText("6.000")).toHaveLength(2);
+    expect(within(dscf).getByText("0.193")).toBeInTheDocument();
+    expect(within(dscf).getByText("Crammed − Spaced")).toBeInTheDocument();
+    expect(screen.getByTestId("anova-posthoc-tukey-table")).toBeInTheDocument();
+    expect(screen.getByTestId("anova-posthoc-games_howell-table")).toBeInTheDocument();
+  });
+
+  it("omits epsilon squared when Kruskal-Wallis has no effect size", () => {
+    seedKruskalWorkspace();
+    useWorkspaceStore.setState({
+      anovaResult: {
+        ...KRUSKAL_RESULT,
+        analysis: {
+          ...KRUSKAL_RESULT.analysis,
+          options: { ...KRUSKAL_RESULT.analysis.options, effect_size: false },
+        },
+        anova_rows: KRUSKAL_RESULT.anova_rows.map((row) => ({
+          ...row,
+          eta_sq: null,
+          omega_sq: null,
+          epsilon_sq: row.test_key === "kruskal" ? null : undefined,
+        })),
+      },
+    });
+    render(<App initialEntered />);
+
+    const table = screen.getByTestId("anova-table");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual(["Test", "F / H", "df1 / df", "df2", "p"]);
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(4);
+    expect(within(rows[3]!).getByText("7.000")).toBeInTheDocument();
+    expect(within(rows[3]!).getByText("Recommended")).toBeInTheDocument();
+    expect(within(rows[3]!).queryByText("0.833")).toBeNull();
+    expect(screen.getByTestId("anova-posthoc-dscf-table")).toBeInTheDocument();
+  });
+
+  it("renders a DSCF table without a Kruskal-Wallis row", () => {
+    seedAnovaWorkspace();
+    useWorkspaceStore.setState({
+      anovaOptions: {
+        ...DEFAULT_ANOVA_OPTIONS,
+        dscf: true,
+        tukey: true,
+        games_howell: true,
+        boxplot: true,
+      },
+      anovaResult: {
+        ...RESULT,
+        analysis: {
+          ...RESULT.analysis,
+          options: {
+            ...RESULT.analysis.options,
+            kruskal: false,
+            dscf: true,
+            tukey: true,
+            games_howell: true,
+          },
+        },
+        post_hoc: [
+          ...RESULT.post_hoc,
+          {
+            method: "dscf",
+            group_a: "Crammed",
+            group_b: "Solo",
+            mean_diff: null,
+            se: null,
+            df: null,
+            t: null,
+            w: 6,
+            p_value: 0.1932252442,
+          },
+        ],
+      },
+    });
+    render(<App initialEntered />);
+
+    const headers = within(screen.getByTestId("anova-table"))
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent);
+    expect(headers).toEqual(["Test", "F", "df1", "df2", "p", "η²", "ω²"]);
+    expect(screen.queryByText("Kruskal-Wallis")).toBeNull();
+    const dscf = screen.getByTestId("anova-posthoc-dscf-table");
+    expect(within(dscf).getByText("6.000")).toBeInTheDocument();
+  });
+
+  it("dispatches aggregate-only explain payloads for Kruskal-Wallis, DSCF, and options", () => {
+    seedKruskalWorkspace();
+    render(<App initialEntered />);
+
+    const table = screen.getByTestId("anova-table");
+    fireEvent.click(within(table).getByText("7.000"), { ctrlKey: true });
+    expect(sentPayloads).toHaveLength(1);
+    const hPayload = sentPayloads[0]!;
+    expect(hPayload.target.id).toBe("anova.results.kruskal.h");
+    expect(hPayload.target.label).toBe("Kruskal-Wallis H statistic");
+    expect(hPayload.results_summary?.kruskal_h).toBeCloseTo(7.0);
+    expect(hPayload.results_summary?.kruskal_df).toBeCloseTo(2.0);
+    expect(hPayload.results_summary?.kruskal_p).toBeCloseTo(0.0301973834);
+    expect(hPayload.results_summary?.kruskal_epsilon_sq).toBeCloseTo(0.8333333333);
+    expect(hPayload.diagnostics?.recommended_test).toBe("kruskal");
+    expect(hPayload.diagnostics?.normality_violated).toBe(true);
+
+    const dfCell = table.querySelector('[data-explain-id="anova.results.kruskal.df"]')!;
+    fireEvent.click(dfCell, { ctrlKey: true });
+    expect(sentPayloads[1]?.target.id).toBe("anova.results.kruskal.df");
+    expect(sentPayloads[1]?.target.label).toBe("Kruskal-Wallis degrees of freedom");
+
+    const pCell = table.querySelector('[data-explain-id="anova.results.kruskal.p"]')!;
+    fireEvent.click(pCell, { ctrlKey: true });
+    expect(sentPayloads[2]?.target.id).toBe("anova.results.kruskal.p");
+    expect(sentPayloads[2]?.target.label).toBe("Kruskal-Wallis p");
+
+    const epsCell = table.querySelector('[data-explain-id="anova.results.kruskal.epsilon_sq"]')!;
+    fireEvent.click(epsCell, { ctrlKey: true });
+    expect(sentPayloads[3]?.target.id).toBe("anova.results.kruskal.epsilon_sq");
+    expect(sentPayloads[3]?.target.label).toBe("Epsilon squared effect size");
+    expect(String(sentPayloads[3]?.target.value)).toContain("0.833");
+    expect(String(sentPayloads[3]?.target.value)).not.toContain("NaN");
+
+    const dscfP = screen
+      .getByTestId("anova-posthoc-dscf-table")
+      .querySelector('[data-explain-id="anova.posthoc.dscf.p"]')!;
+    fireEvent.click(dscfP, { ctrlKey: true });
+    expect(sentPayloads[4]?.target.id).toBe("anova.posthoc.dscf.p");
+    expect(sentPayloads[4]?.target.label).toContain("DSCF");
+    expect(sentPayloads[4]?.target.label).toContain("p");
+
+    const kruskalBox = screen.getByRole("checkbox", { name: /Kruskal-Wallis H/ });
+    expect(kruskalBox).toBeChecked();
+    fireEvent.click(kruskalBox, { ctrlKey: true });
+    expect(sentPayloads[5]?.target.id).toBe("anova.option.kruskal");
+    expect(useWorkspaceStore.getState().anovaOptions.kruskal).toBe(true);
+
+    const dscfBox = screen.getByRole("checkbox", { name: /DSCF pairwise/ });
+    expect(dscfBox).toBeChecked();
+    fireEvent.click(dscfBox, { ctrlKey: true });
+    expect(sentPayloads[6]?.target.id).toBe("anova.option.dscf");
+    expect(useWorkspaceStore.getState().anovaOptions.dscf).toBe(true);
+
+    fireEvent.click(kruskalBox);
+    expect(useWorkspaceStore.getState().anovaOptions.kruskal).toBe(false);
+    fireEvent.click(kruskalBox);
+    expect(useWorkspaceStore.getState().anovaOptions.kruskal).toBe(true);
+    fireEvent.click(dscfBox);
+    expect(useWorkspaceStore.getState().anovaOptions.dscf).toBe(false);
+  });
+
+  it("shows a one-click Enable Kruskal-Wallis CTA when normality is violated", () => {
+    useWorkspaceStore.setState({
+      anovaOptions: { ...DEFAULT_ANOVA_OPTIONS },
+      anovaResult: NORMALITY_RESULT,
+    });
+    render(<App initialEntered />);
+
+    const badge = document.querySelector('[data-explain-id="anova.assumptions.shapiro.badge"]');
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveAttribute("data-explain-kind", "diagnostic_badge");
+    expect(badge).toHaveAttribute("data-explain-label", "Normality Violation Badge (Shapiro-Wilk)");
+    expect(badge).toHaveAttribute("data-explain-parent", "ANOVA Assumption Checks");
+    expect(badge).toHaveAttribute("data-explain-value", "0.004");
+    expect(
+      within(badge as HTMLElement).getByText(
+        "Normality looks violated, so Kruskal-Wallis H is the safer overall test.",
+      ),
+    ).toBeInTheDocument();
+
+    const cta = screen.getByTestId("enable-kruskal-wallis-button");
+    expect(cta).toHaveTextContent("Enable Kruskal-Wallis");
+    expect(cta).toHaveAttribute("data-explain-id", "anova.option.kruskal");
+    expect(cta).toHaveAttribute("data-explain-kind", "option_control");
+    expect(cta).toHaveAttribute("data-explain-label", "Kruskal-Wallis option");
+    expect(cta).toHaveAttribute("data-explain-parent", "ANOVA Assumption Checks");
+    expect(cta).toHaveAttribute("data-explain-value", "false");
+    expect(screen.getByRole("checkbox", { name: /Kruskal-Wallis H/ })).not.toBeChecked();
+
+    fireEvent.click(cta, { ctrlKey: true });
+    expect(sentPayloads).toHaveLength(1);
+    expect(sentPayloads[0]?.target.id).toBe("anova.option.kruskal");
+    expect(useWorkspaceStore.getState().anovaOptions.kruskal).toBe(false);
+    expect(screen.getByTestId("enable-kruskal-wallis-button")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("enable-kruskal-wallis-button"));
+    expect(useWorkspaceStore.getState().anovaOptions.kruskal).toBe(true);
+    expect(screen.queryByTestId("enable-kruskal-wallis-button")).toBeNull();
   });
 
   it("switches between analyses from the ribbon and opens the runnable syntax drawer", async () => {
