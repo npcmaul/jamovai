@@ -34,13 +34,12 @@ DESCRIPTIVES_RULE = (
 )
 
 ANOVA_RULE = (
-    "ONE-WAY ANOVA CONTEXT: The clicked element belongs to a One-Way ANOVA comparing the mean "
-    "of one numeric outcome across two or more groups. Explain the between-group signal versus "
-    "the within-group spread. Never mention Student's t-test, Welch's t-test, or Cohen's d; "
-    "Welch's F is an ANOVA statistic, not a t-test. Read the live numbers from analysis.groups, "
-    "results_summary (anova_f, anova_p, eta_sq, omega_sq, welch_anova_f, welch_anova_p), "
-    "diagnostics, and target.value when present. When equal_variance_violated is true, direct "
-    "the learner to Welch's F row instead of the classic F row."
+    "ONE-WAY ANOVA CONTEXT: Compare group means or ranks; explain group signal versus spread. "
+    "Never mention Student's t-test, Welch's t-test, or Cohen's d. Read analysis.groups, "
+    "results_summary (anova_f, anova_p, eta_sq, omega_sq, welch_anova_f, welch_anova_p, "
+    "kruskal_h, kruskal_df, kruskal_p, kruskal_epsilon_sq), diagnostics, and target.value. "
+    "If normality_violated, prefer Kruskal-Wallis and DSCF pairwise checks; otherwise prefer "
+    "Welch's F when equal variances fail."
 )
 
 PAIRED_RULE = (
@@ -129,7 +128,8 @@ _TECH_RULES = {
     "one_way_anova": (
         "Step up in technical precision beyond previous_explanation. Include the F ratio's "
         "between-group and within-group mean squares, numerator and denominator degrees of "
-        "freedom, eta-squared versus omega-squared bias, and Welch's F when spreads differ."
+        "freedom, eta-squared versus omega-squared bias, and Welch's F when spreads differ. "
+        "For Kruskal-Wallis, report tie-corrected H, epsilon squared, and DSCF's studentized range."
     ),
 }
 _DEFAULT_TECH_RULE = (
@@ -187,7 +187,7 @@ _NORMALITY_NOTES: dict[str, tuple[str, str | None, str]] = {
         None,
         "ACTIVE NORMALITY NOTE: at least one Shapiro-Wilk result is below .05 "
         "(shapiro_p_min={p}). Mention in plain words that the scores depart from a bell shape "
-        "and suggest a Kruskal-Wallis check as a shape-free alternative.",
+        "and suggest Kruskal-Wallis H and DSCF pairwise checks.",
     ),
     "independent_ttest": (
         "ACTIVE SHAPE ALERT (ELI5): The scores pile up lopsidedly on one side instead of "
@@ -245,8 +245,8 @@ def build_explain_prompts(payload: ExplainContextPayload) -> tuple[str, str]:
         directives.append(_CONTEXT_RULES[test_id])
         if test_id == "one_way_anova" and is_eli5:
             directives.append(
-                "Kid-friendly ANOVA rule: if the teams spread out unevenly, simply say to trust "
-                "the fairer overall check instead of the classic one."
+                "Kid-friendly ANOVA rule: for lopsided scores, trust the ordering check; for "
+                "uneven spreads, trust the fairer overall check."
             )
         elif test_id in {"paired_ttest", "one_sample_ttest"} and is_eli5:
             directives.append(

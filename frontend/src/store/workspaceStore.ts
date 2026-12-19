@@ -91,11 +91,13 @@ export const DEFAULT_DESCRIPTIVES_OPTIONS: DescriptivesOptions = {
 export const DEFAULT_ANOVA_OPTIONS: AnovaOptions = {
   fisher: true,
   welch: true,
+  kruskal: false,
   effect_size: true,
   levene: true,
   shapiro_wilk: true,
   tukey: false,
   games_howell: false,
+  dscf: false,
   boxplot: false,
 };
 

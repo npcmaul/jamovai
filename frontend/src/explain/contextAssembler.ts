@@ -314,6 +314,7 @@ function summarizeDescriptives(
 function summarizeAnova(res: OneWayAnovaResponse) {
   const fisherRow = res.anova_rows.find((row) => row.test_key === "fisher");
   const welchRow = res.anova_rows.find((row) => row.test_key === "welch");
+  const kruskalRow = res.anova_rows.find((row) => row.test_key === "kruskal");
   return {
     analysis: {
       test_id: "one_way_anova" as const, dependent_var: res.analysis.dependent_var, grouping_var: res.analysis.grouping_var,
@@ -330,6 +331,8 @@ function summarizeAnova(res: OneWayAnovaResponse) {
       anova_f: fisherRow?.f ?? null, anova_df1: fisherRow?.df1 ?? null, anova_df2: fisherRow?.df2 ?? null,
       anova_p: fisherRow?.p_value ?? null, welch_anova_f: welchRow?.f ?? null,
       welch_anova_df2: welchRow?.df2 ?? null, welch_anova_p: welchRow?.p_value ?? null,
+      kruskal_h: kruskalRow?.h ?? null, kruskal_df: kruskalRow?.df ?? null,
+      kruskal_p: kruskalRow?.p_value ?? null, kruskal_epsilon_sq: kruskalRow?.epsilon_sq ?? null,
       eta_sq: fisherRow?.eta_sq ?? null, omega_sq: fisherRow?.omega_sq ?? null,
     },
   };

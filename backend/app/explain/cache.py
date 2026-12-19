@@ -250,6 +250,14 @@ SEED_STATIC_CONCEPTS: dict[str, str] = {
         "Rank-Biserial r measures Wilcoxon effect size (-1 to +1): "
         "0.1 small, 0.3 medium, 0.5+ large."
     ),
+    "anova.results.kruskal.h": "Tie-corrected rank statistic compared with chi-square on k - 1 df.",
+    "anova.results.kruskal.df": "Kruskal-Wallis df equals the number of groups minus one.",
+    "anova.results.kruskal.p": "Upper-tail chi-square probability for H.",
+    "anova.results.kruskal.epsilon_sq": "Rank-based effect size: max(0, (H - k + 1) / (N - k)).",
+    "anova.posthoc.dscf.p": "DSCF adjusted p-value accounts for pairwise rank checks.",
+    "anova.assumptions.shapiro.badge": "Shapiro-Wilk warning; Kruskal-Wallis is rank-based.",
+    "anova.option.kruskal": "Adds tie-corrected Kruskal-Wallis H with k - 1 degrees of freedom.",
+    "anova.option.dscf": "Adds DSCF pairwise rank-sum tests with family-wise adjusted p-values.",
 }
 
 

@@ -15,6 +15,10 @@ class _Concept:
     technical: str
 
 
+def _concept(eli5: str, plain: str, standard: str, technical: str) -> _Concept:
+    return _Concept(eli5, f"Also: {eli5}", plain, f"Thus: {plain}", standard, technical)
+
+
 _CONCEPTS: dict[str, _Concept] = {
     "f": _Concept(
         eli5=(
@@ -674,6 +678,50 @@ _CONCEPTS: dict[str, _Concept] = {
             "1.5 IQR fences, and points beyond them are outliers."
         ),
     ),
+    "kruskal_h": _concept(
+        "Sort scores into ribbons; bigger H means groups tend to rank differently.",
+        "Kruskal-Wallis H compares group rank patterns without assuming bell-shaped scores.",
+        "{label}{v_par} is tie-corrected H, compared with chi-square on k minus 1 df.",
+        "{label}{v_par} is tie-corrected H; under the null it is asymptotically chi-square "
+        "with k minus 1 df.",
+    ),
+    "kruskal_df": _concept(
+        "This counts the groups, minus one.",
+        "Kruskal-Wallis degrees of freedom equal the number of groups minus one.",
+        "{label}{v_par} equals k minus 1 for the chi-square reference distribution.",
+        "{label}{v_par} equals k minus 1 for the asymptotic chi-square reference.",
+    ),
+    "kruskal_p": _concept(
+        "A small value means these rank differences are unusual if groups are alike.",
+        "The upper-tail chi-square probability for H; small values are evidence against "
+        "identical group distributions.",
+        "{label}{v_par} is the upper-tail chi-square probability for H on k minus 1 df.",
+        "{label}{v_par} is the asymptotic chi-square probability for tie-corrected H.",
+    ),
+    "kruskal_epsilon_sq": _concept(
+        "This estimates how much group labels matter to score ordering.",
+        "Epsilon squared is a rank-based effect size computed from Kruskal-Wallis H.",
+        "{label}{v_par} is max(0, (H - k + 1)/(N - k)).",
+        "{label}{v_par} is the non-negative estimate (H - k + 1)/(N - k).",
+    ),
+    "dscf_p": _concept(
+        "This compares two groups after adjusting for all pair checks.",
+        "DSCF's adjusted p-value tests whether two groups differ in their score patterns.",
+        "Dwass-Steel-Critchlow-Fligner {label}{v_par} is adjusted across pairs.",
+        "{label}{v_par} uses the tie-corrected pair rank-sum statistic and studentized range.",
+    ),
+    "option_kruskal": _concept(
+        "This adds a score-order check without assuming a bell shape.",
+        "Kruskal-Wallis compares group ranks without assuming normality.",
+        "Enable this for tie-corrected H with k minus 1 degrees of freedom.",
+        "Kruskal-Wallis tests identical group distributions using tie-corrected ranks.",
+    ),
+    "option_dscf": _concept(
+        "This adds careful pair-by-pair rank checks.",
+        "Dwass-Steel-Critchlow-Fligner provides adjusted pairwise rank comparisons.",
+        "DSCF adds pairwise rank-sum statistics and adjusted p-values.",
+        "DSCF uses tie-adjusted rank sums and the studentized range across pairs.",
+    ),
     "dependent": _Concept(
         eli5=("Pick the score you want to compare across teams. It needs to be a number column."),
         eli5_alt=("Think of choosing which scoreboard to read before comparing teams."),
@@ -753,8 +801,13 @@ _FIXED_KEYS = {
     "anova.results.welch.df2": "welch_df2",
     "anova.results.eta_sq": "eta_sq",
     "anova.results.omega_sq": "omega_sq",
+    "anova.results.kruskal.h": "kruskal_h",
+    "anova.results.kruskal.df": "kruskal_df",
+    "anova.results.kruskal.p": "kruskal_p",
+    "anova.results.kruskal.epsilon_sq": "kruskal_epsilon_sq",
     "anova.assumptions.levene": "levene",
     "anova.assumptions.shapiro": "shapiro",
+    "anova.assumptions.shapiro.badge": "shapiro",
     "anova.assumptions.shapiro.group": "shapiro",
     "anova.plot.boxplot": "boxplot",
     "anova.plot.boxplot.median": "boxplot_median",
@@ -765,20 +818,32 @@ _FIXED_KEYS = {
     "anova.descriptives.n": "n",
     "anova.posthoc.tukey.p": "tukey_p",
     "anova.posthoc.games_howell.p": "games_howell_p",
+    "anova.posthoc.dscf.p": "dscf_p",
 }
 
 _OPTION_KEYS = {
     "fisher",
     "welch",
+    "kruskal",
     "effect_size",
     "tukey",
     "games_howell",
+    "dscf",
     "levene",
     "shapiro_wilk",
     "boxplot",
 }
 
-_P_VALUE_KEYS = {"f_p", "welch_p", "tukey_p", "games_howell_p", "levene", "shapiro"}
+_P_VALUE_KEYS = {
+    "f_p",
+    "welch_p",
+    "kruskal_p",
+    "tukey_p",
+    "games_howell_p",
+    "dscf_p",
+    "levene",
+    "shapiro",
+}
 
 
 def _fmt_value(value: str | int | float | bool | None, *, is_p_value: bool = False) -> str | None:
@@ -850,13 +915,33 @@ def build_anova_fallback(payload: ExplainContextPayload, depth: ExplanationDepth
         "welch_f": _fmt_value(res.welch_anova_f if res else None) or "not computed",
         "welch_p": _fmt_value(res.welch_anova_p if res else None, is_p_value=True)
         or "not computed",
+        "kruskal_h": _fmt_value(res.kruskal_h if res else None) or "not computed",
+        "kruskal_df": _fmt_value(res.kruskal_df if res else None) or "not computed",
+        "kruskal_p": _fmt_value(res.kruskal_p if res else None, is_p_value=True)
+        or "not computed",
+        "kruskal_eps": _fmt_value(res.kruskal_epsilon_sq if res else None) or "not computed",
         "eta": _fmt_value(res.eta_sq if res else None) or "not computed",
         "omega": _fmt_value(res.omega_sq if res else None) or "not computed",
     }
     text = template.format(**context)
 
+    normal_bad = diag is not None and diag.normality_violated is True
     uneven = diag is not None and diag.equal_variance_violated is True
-    if uneven and key in {"f", "f_p", "levene"}:
+    if normal_bad and key in {"f", "f_p", "df1", "df2", "levene", "shapiro", "shapiro_badge"}:
+        if depth == ExplanationDepth.ELI5:
+            text = f"{text} The scores do not form a neat hill, so trust the ordering check."
+        elif depth in {ExplanationDepth.PLAIN, ExplanationDepth.BRIDGE}:
+            text = (
+                f"{text} The scores depart from a bell shape, so Kruskal-Wallis is the safer "
+                "overall check."
+            )
+        else:
+            text = (
+                f"{text} Shapiro-Wilk p equals {context['shapiro_p']}, so Kruskal-Wallis "
+                f"H = {context['kruskal_h']} (p = {context['kruskal_p']}) is the "
+                "safer overall test."
+            )
+    elif uneven and key in {"f", "f_p", "levene"}:
         if depth == ExplanationDepth.ELI5:
             text = f"{text} Trust the fairer overall check."
         elif depth in {ExplanationDepth.PLAIN, ExplanationDepth.BRIDGE}:

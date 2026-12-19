@@ -12,11 +12,13 @@ class OneWayAnovaOptions(BaseModel):
 
     fisher: bool = True
     welch: bool = True
+    kruskal: bool = False
     effect_size: bool = True
     levene: bool = True
     shapiro_wilk: bool = True
     tukey: bool = False
     games_howell: bool = False
+    dscf: bool = False
     boxplot: bool = False
 
 
@@ -32,26 +34,30 @@ class OneWayAnovaRequest(BaseModel):
 class AnovaTestRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    test_key: Literal["fisher", "welch"]
+    test_key: Literal["fisher", "welch", "kruskal"]
     test_name: str
-    f: float
-    df1: float
-    df2: float
+    f: float | None = None
+    df1: float | None = None
+    df2: float | None = None
+    h: float | None = None
+    df: float | None = None
     p_value: float
     eta_sq: float | None = None
     omega_sq: float | None = None
+    epsilon_sq: float | None = None
 
 
 class PostHocRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    method: Literal["tukey", "games_howell"]
+    method: Literal["tukey", "games_howell", "dscf"]
     group_a: str
     group_b: str
-    mean_diff: float
-    se: float
-    df: float
-    t: float
+    mean_diff: float | None = None
+    se: float | None = None
+    df: float | None = None
+    t: float | None = None
+    w: float | None = None
     p_value: float
 
 
@@ -62,7 +68,7 @@ class AnovaDiagnostics(BaseModel):
     equal_variance_violated: bool | None = None
     shapiro_p_min: float | None = None
     normality_violated: bool | None = None
-    recommended_test: Literal["fisher", "welch"] | None = None
+    recommended_test: Literal["fisher", "welch", "kruskal"] | None = None
 
 
 class AnovaAnalysisMetadata(BaseModel):

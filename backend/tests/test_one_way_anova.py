@@ -5,6 +5,7 @@ import math
 import re
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from pydantic import ValidationError
 from scipy import stats as scipy_stats
 
 from app.config import SettingsStore
-from app.explain.cache import StaticConceptCache
+from app.explain.cache import SEED_STATIC_CONCEPTS, StaticConceptCache
 from app.explain.fallback import build_context_aware_fallback
 from app.explain.prompts import build_explain_prompts
 from app.main import create_app
@@ -78,11 +79,24 @@ ANOVA_TARGET_IDS = [
     ("anova.descriptives.n", "table_cell", "N of score (A)", 3),
     ("anova.posthoc.tukey.p", "table_cell", "Tukey A - B p", 0.0567),
     ("anova.posthoc.games_howell.p", "table_cell", "Games-Howell A - B p", 0.211),
+    ("anova.results.kruskal.h", "table_cell", "Kruskal-Wallis H statistic", 7.0),
+    ("anova.results.kruskal.df", "table_cell", "Kruskal-Wallis degrees of freedom", 2.0),
+    ("anova.results.kruskal.p", "table_cell", "Kruskal-Wallis p", 0.0302),
+    ("anova.results.kruskal.epsilon_sq", "table_cell", "Epsilon squared effect size", 0.833),
+    (
+        "anova.assumptions.shapiro.badge",
+        "diagnostic_badge",
+        "Normality Violation Badge (Shapiro-Wilk)",
+        0.004,
+    ),
+    ("anova.posthoc.dscf.p", "table_cell", "DSCF A - B p", 0.1932),
     ("anova.option.fisher", "option_control", "Fisher's F option", True),
     ("anova.option.welch", "option_control", "Welch's F option", True),
+    ("anova.option.kruskal", "option_control", "Kruskal-Wallis option", True),
     ("anova.option.effect_size", "option_control", "Effect size option", True),
     ("anova.option.tukey", "option_control", "Tukey HSD option", True),
     ("anova.option.games_howell", "option_control", "Games-Howell option", True),
+    ("anova.option.dscf", "option_control", "DSCF option", True),
     ("anova.option.levene", "option_control", "Levene option", True),
     ("anova.option.shapiro_wilk", "option_control", "Normality option", True),
     ("anova.option.boxplot", "option_control", "Boxplot option", True),
@@ -124,6 +138,32 @@ def _welch_reference(arrays: list[np.ndarray]) -> tuple[float, float, float]:
     )
     df2 = (k**2 - 1) / (3.0 * lam)
     return float(f_stat), float(df2), float(scipy_stats.f.sf(f_stat, k - 1, df2))
+
+
+def _dscf_reference(
+    left: np.ndarray, right: np.ndarray, k: int
+) -> tuple[float, float]:
+    ni, nj = int(left.size), int(right.size)
+    ranks = scipy_stats.rankdata(np.concatenate([left, right]), method="average")
+    u_values = np.array(
+        [
+            nj * ni + nj * (nj + 1) / 2.0 - float(ranks[ni:].sum()),
+            nj * ni + ni * (ni + 1) / 2.0 - float(ranks[:ni].sum()),
+        ]
+    )
+    u_min = float(np.min(u_values))
+    rank_sum = float(ranks[:ni].sum())
+    total = ni + nj
+    counts = np.unique(ranks, return_counts=True)[1]
+    ties = float(np.sum((counts**3 - counts) / 12.0))
+    variance = (ni * nj / (total * (total - 1.0))) * (
+        (total**3 - total) / 12.0 - ties
+    )
+    pstat = math.sqrt(2.0) * (u_min - ni * nj / 2.0) / math.sqrt(variance)
+    p_val = float(
+        scipy_stats.studentized_range.sf(abs(pstat), k, np.inf)
+    )
+    return rank_sum, min(1.0, p_val)
 
 
 def test_one_way_anova_matches_scipy_and_reference_formulas() -> None:
@@ -222,6 +262,273 @@ def test_one_way_anova_matches_scipy_and_reference_formulas() -> None:
     assert response.boxplot_groups is not None
     assert [group.name for group in response.boxplot_groups] == ["A", "B", "C"]
     assert response.compute_ms < 150.0
+
+
+def test_one_way_anova_kruskal_and_dscf_match_reference_formulas() -> None:
+    response = _run(
+        dependent_var="score",
+        grouping_var="grp",
+        options=OneWayAnovaOptions(kruskal=True, dscf=True),
+    )
+    arrays = list(_groups().values())
+    k = len(arrays)
+    n_total = sum(arr.size for arr in arrays)
+    reference = scipy_stats.kruskal(*arrays)
+
+    assert [row.test_key for row in response.anova_rows] == [
+        "fisher",
+        "welch",
+        "kruskal",
+    ]
+    kruskal = next(row for row in response.anova_rows if row.test_key == "kruskal")
+    assert kruskal.test_name == "Kruskal-Wallis"
+    assert kruskal.h == pytest.approx(float(reference.statistic))
+    assert kruskal.h == pytest.approx(7.0)
+    assert kruskal.df == 2.0
+    assert kruskal.p_value == pytest.approx(float(reference.pvalue))
+    assert kruskal.p_value == pytest.approx(0.0301973834223185)
+    assert kruskal.f is None and kruskal.df1 is None and kruskal.df2 is None
+    assert kruskal.eta_sq is None and kruskal.omega_sq is None
+    assert kruskal.epsilon_sq == pytest.approx((7.0 - (k - 1)) / (n_total - k))
+    assert kruskal.epsilon_sq == pytest.approx(5.0 / 6.0)
+    for row in response.anova_rows:
+        if row.test_key != "kruskal":
+            assert row.epsilon_sq is None and row.h is None and row.df is None
+
+    dscf_rows = [row for row in response.post_hoc if row.method == "dscf"]
+    assert [(row.group_a, row.group_b) for row in dscf_rows] == [
+        ("A", "B"),
+        ("A", "C"),
+        ("B", "C"),
+    ]
+    for row in dscf_rows:
+        w_ref, p_ref = _dscf_reference(
+            _groups()[row.group_a], _groups()[row.group_b], k
+        )
+        assert row.w == pytest.approx(w_ref)
+        assert row.p_value == pytest.approx(p_ref)
+        assert (
+            row.mean_diff is None
+            and row.se is None
+            and row.df is None
+            and row.t is None
+        )
+    assert dscf_rows[0].w == pytest.approx(6.0)
+    assert dscf_rows[0].p_value == pytest.approx(0.19322524421936293)
+    assert dscf_rows[1].w == pytest.approx(6.0)
+    assert dscf_rows[1].p_value == pytest.approx(0.08554257165495793)
+
+    no_effect = _run(
+        dependent_var="score",
+        grouping_var="grp",
+        options=OneWayAnovaOptions(
+            kruskal=True, dscf=True, effect_size=False
+        ),
+    )
+    kruskal_no_effect = next(
+        row for row in no_effect.anova_rows if row.test_key == "kruskal"
+    )
+    assert kruskal_no_effect.epsilon_sq is None
+
+    tied_csv = (
+        "grp,score\n"
+        "A,1\nA,1\nA,2\nA,3\n"
+        "B,2\nB,2\nB,3\nB,4\n"
+        "C,3\nC,4\nC,4\nC,5\n"
+    )
+    tied_record = parse_csv_bytes(tied_csv.encode(), dataset_id="tied", name="tied.csv")
+    tied_kruskal = SciPyStatsEngine().run_one_way_anova(
+        tied_record,
+        OneWayAnovaRequest(
+            dataset_id="tied",
+            dependent_var="score",
+            grouping_var="grp",
+            options=OneWayAnovaOptions(
+                fisher=False,
+                welch=False,
+                kruskal=True,
+                dscf=True,
+                levene=False,
+                shapiro_wilk=False,
+            ),
+        ),
+    )
+    tied_arrays = {
+        "A": np.array([1.0, 1.0, 2.0, 3.0]),
+        "B": np.array([2.0, 2.0, 3.0, 4.0]),
+        "C": np.array([3.0, 4.0, 4.0, 5.0]),
+    }
+    tied_ref = scipy_stats.kruskal(*tied_arrays.values())
+    tied_row = next(
+        row for row in tied_kruskal.anova_rows if row.test_key == "kruskal"
+    )
+    assert tied_row.h == pytest.approx(float(tied_ref.statistic))
+    assert tied_row.p_value == pytest.approx(float(tied_ref.pvalue))
+    assert tied_row.epsilon_sq == pytest.approx(
+        max(0.0, (float(tied_ref.statistic) - 2.0) / (12 - 3))
+    )
+    assert len(tied_kruskal.post_hoc) == 3
+    for row in tied_kruskal.post_hoc:
+        w_ref, p_ref = _dscf_reference(
+            tied_arrays[row.group_a], tied_arrays[row.group_b], 3
+        )
+        assert row.w == pytest.approx(w_ref)
+        assert row.p_value == pytest.approx(p_ref)
+
+    dscf_only = SciPyStatsEngine().run_one_way_anova(
+        tied_record,
+        OneWayAnovaRequest(
+            dataset_id="tied",
+            dependent_var="score",
+            grouping_var="grp",
+            options=OneWayAnovaOptions(
+                fisher=False,
+                welch=False,
+                kruskal=False,
+                dscf=True,
+                effect_size=False,
+                levene=False,
+                shapiro_wilk=False,
+            ),
+        ),
+    )
+    assert dscf_only.anova_rows == []
+    assert [row.method for row in dscf_only.post_hoc] == ["dscf"] * 3
+    assert all(row.w is not None and row.w > 0.0 for row in dscf_only.post_hoc)
+
+
+def test_one_way_anova_kruskal_dscf_flat_and_zero_variance_guards(
+    tmp_path: Path,
+) -> None:
+    defaults = OneWayAnovaOptions()
+    assert defaults.kruskal is False and defaults.dscf is False
+
+    flat_csv = (
+        "grp,score\n"
+        "A,0.1\nA,0.1\nA,0.1\n"
+        "B,0.1\nB,0.1\nB,0.1\n"
+        "C,0.1\nC,0.1\nC,0.1\n"
+    )
+    flat_record = parse_csv_bytes(flat_csv.encode(), dataset_id="flat", name="flat.csv")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        flat = SciPyStatsEngine().run_one_way_anova(
+            flat_record,
+            OneWayAnovaRequest(
+                dataset_id="flat",
+                dependent_var="score",
+                grouping_var="grp",
+                options=OneWayAnovaOptions(
+                    kruskal=True, dscf=True, tukey=True, games_howell=True
+                ),
+            ),
+        )
+    flat_kruskal = next(
+        row for row in flat.anova_rows if row.test_key == "kruskal"
+    )
+    assert flat_kruskal.h == 0.0
+    assert flat_kruskal.df == 2.0
+    assert flat_kruskal.p_value == 1.0
+    assert flat_kruskal.epsilon_sq == 0.0
+    flat_dscf = [row for row in flat.post_hoc if row.method == "dscf"]
+    assert len(flat_dscf) == 3
+    assert all(row.w == 10.5 and row.p_value == 1.0 for row in flat_dscf)
+
+    flat_path = tmp_path / "flat.csv"
+    flat_path.write_text(flat_csv, encoding="utf-8")
+    flat_proc = subprocess.run(
+        [sys.executable, "-W", "error", "-c", flat.python_syntax, str(flat_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=20,
+    )
+    assert "Kruskal-Wallis: H=0.000, df=2, p=1.00000" in flat_proc.stdout
+    assert "epsilon squared: 0.000" in flat_proc.stdout
+    assert flat_proc.stdout.count("DSCF ") == 3
+    assert "DSCF A - B: W=10.500, p=1.00000" in flat_proc.stdout
+
+    zero_csv = "g,v\nA,5\nA,5\nB,9\nB,12\nC,20\nC,24\n"
+    zero_record = parse_csv_bytes(zero_csv.encode(), dataset_id="zv", name="zv.csv")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        zero = SciPyStatsEngine().run_one_way_anova(
+            zero_record,
+            OneWayAnovaRequest(
+                dataset_id="zv",
+                dependent_var="v",
+                grouping_var="g",
+                options=OneWayAnovaOptions(kruskal=True, dscf=True),
+            ),
+        )
+    assert [row.test_key for row in zero.anova_rows] == ["fisher", "kruskal"]
+    zero_kruskal = zero.anova_rows[1]
+    assert zero_kruskal.h is not None and math.isfinite(zero_kruskal.h)
+    assert 0.0 <= zero_kruskal.p_value <= 1.0
+    zero_dscf = [row for row in zero.post_hoc if row.method == "dscf"]
+    assert len(zero_dscf) == 3
+    assert all(row.w is not None and math.isfinite(row.w) for row in zero_dscf)
+
+    zero_path = tmp_path / "zv.csv"
+    zero_path.write_text(zero_csv, encoding="utf-8")
+    zero_proc = subprocess.run(
+        [sys.executable, "-W", "error", "-c", zero.python_syntax, str(zero_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=20,
+    )
+    assert "Kruskal-Wallis: H=" in zero_proc.stdout
+    assert zero_proc.stdout.count("DSCF ") == 3
+
+
+def test_one_way_anova_normality_violation_recommends_kruskal_over_welch() -> None:
+    skewed_csv = (
+        "g,v\n"
+        "A,1\nA,2\nA,3\nA,4\nA,40\n"
+        "B,10\nB,11\nB,11\nB,12\nB,13\n"
+        "C,20\nC,21\nC,21\nC,22\nC,23\n"
+    )
+    record = parse_csv_bytes(skewed_csv.encode(), dataset_id="skew", name="skew.csv")
+
+    def run(options: OneWayAnovaOptions) -> Any:
+        return SciPyStatsEngine().run_one_way_anova(
+            record,
+            OneWayAnovaRequest(
+                dataset_id="skew",
+                dependent_var="v",
+                grouping_var="g",
+                options=options,
+            ),
+        )
+
+    both_bad = run(OneWayAnovaOptions(kruskal=True, dscf=True))
+    assert both_bad.diagnostics.equal_variance_violated is True
+    assert both_bad.diagnostics.normality_violated is True
+    assert both_bad.diagnostics.recommended_test == "kruskal"
+    assert [row.test_key for row in both_bad.anova_rows] == [
+        "fisher",
+        "welch",
+        "kruskal",
+    ]
+    assert [row.method for row in both_bad.post_hoc] == ["dscf"] * 3
+
+    normality_only = run(OneWayAnovaOptions(kruskal=True, levene=False))
+    assert normality_only.diagnostics.equal_variance_violated is None
+    assert normality_only.diagnostics.normality_violated is True
+    assert normality_only.diagnostics.recommended_test == "kruskal"
+
+    spread_only = run(
+        OneWayAnovaOptions(kruskal=True, shapiro_wilk=False)
+    )
+    assert spread_only.diagnostics.equal_variance_violated is True
+    assert spread_only.diagnostics.normality_violated is None
+    assert spread_only.diagnostics.recommended_test == "welch"
+
+    no_checks = run(
+        OneWayAnovaOptions(kruskal=True, levene=False, shapiro_wilk=False)
+    )
+    assert no_checks.diagnostics.recommended_test is None
 
 
 def test_one_way_anova_omits_disabled_optional_outputs() -> None:
@@ -441,21 +748,37 @@ def test_generated_anova_syntax_executes_and_matches_api_numbers(tmp_path: Path)
     response = _run(
         dependent_var="score",
         grouping_var="grp",
-        options=OneWayAnovaOptions(tukey=True, games_howell=True, boxplot=True),
+        options=OneWayAnovaOptions(
+            kruskal=True, dscf=True, tukey=True, games_howell=True, boxplot=True
+        ),
     )
     compile(response.python_syntax, "<generated_anova>", "exec")
     out = _run_syntax(response.python_syntax, csv_path)
 
     fisher = next(row for row in response.anova_rows if row.test_key == "fisher")
     welch = next(row for row in response.anova_rows if row.test_key == "welch")
+    kruskal = next(row for row in response.anova_rows if row.test_key == "kruskal")
     assert f"Fisher's F: F={fisher.f:.3f}, df=({fisher.df1:.0f}, {fisher.df2:.0f})" in out
     assert f"p={fisher.p_value:.5f}" in out
     assert f"Welch's F: F={welch.f:.3f}" in out
+    assert (
+        f"Kruskal-Wallis: H={kruskal.h:.3f}, df={kruskal.df:.0f}, "
+        f"p={kruskal.p_value:.5f}"
+    ) in out
+    assert f"epsilon squared: {kruskal.epsilon_sq:.3f}" in out
+    dscf_rows = [row for row in response.post_hoc if row.method == "dscf"]
+    assert len(dscf_rows) == 3
+    for row in dscf_rows:
+        assert (
+            f"DSCF {row.group_a} - {row.group_b}: W={row.w:.3f}, "
+            f"p={row.p_value:.5f}"
+        ) in out
     assert f"eta squared: {fisher.eta_sq:.3f}, omega squared: {fisher.omega_sq:.3f}" in out
     assert "Group Descriptives (score by grp):" in out
     assert "A: n=3, mean=12.000, sd=2.000" in out
     assert out.count("Tukey ") == 3
     assert out.count("Games-Howell ") == 3
+    assert out.count("DSCF ") == 3
     assert out.count("Boxplot ") == 3
     levene = response.assumptions.levene
     assert levene is not None
@@ -489,7 +812,7 @@ def test_generated_anova_syntax_applies_variable_and_value_labels() -> None:
         dependent_var="exam_score",
         grouping_var="study_method",
         group_order=["Crammed", "Spaced"],
-        options=OneWayAnovaOptions(tukey=True),
+        options=OneWayAnovaOptions(kruskal=True, dscf=True, tukey=True),
         grouping_is_numeric=False,
         variable_labels={"exam_score": "Exam score", "study_method": "Study method"},
         value_labels={"study_method": {"Crammed": "Cramming", "Spaced": "Spaced study"}},
@@ -498,6 +821,8 @@ def test_generated_anova_syntax_applies_variable_and_value_labels() -> None:
     assert "DEP_LABEL = 'Exam score'" in code
     assert "'Crammed': 'Cramming'" in code
     assert "GROUP_LABELS" in code
+    assert "Kruskal-Wallis" in code
+    assert "DSCF" in code
 
 
 def _anova_payload(
@@ -538,11 +863,13 @@ def _anova_payload(
                 "options_enabled": [
                     "fisher",
                     "welch",
+                    "kruskal",
                     "effect_size",
                     "levene",
                     "shapiro_wilk",
                     "tukey",
                     "games_howell",
+                    "dscf",
                     "boxplot",
                 ],
             },
@@ -561,6 +888,10 @@ def _anova_payload(
                 "welch_anova_f": 31.19,
                 "welch_anova_df2": 2.5,
                 "welch_anova_p": 0.017,
+                "kruskal_h": 7.0,
+                "kruskal_df": 2.0,
+                "kruskal_p": 0.030197,
+                "kruskal_epsilon_sq": 0.833333,
                 "eta_sq": 0.906,
                 "omega_sq": 0.861,
             },
@@ -637,6 +968,149 @@ def test_anova_fallback_reads_live_value_and_recommends_welch_when_spreads_diffe
         )
     )
     assert "Welch" in welch_text
+
+
+def test_anova_kruskal_dscf_fallback_cache_and_prompts() -> None:
+    new_ids = [
+        "anova.results.kruskal.h",
+        "anova.results.kruskal.df",
+        "anova.results.kruskal.p",
+        "anova.results.kruskal.epsilon_sq",
+        "anova.assumptions.shapiro.badge",
+        "anova.posthoc.dscf.p",
+        "anova.option.kruskal",
+        "anova.option.dscf",
+    ]
+    for target_id in new_ids:
+        assert target_id in SEED_STATIC_CONCEPTS
+        assert SEED_STATIC_CONCEPTS[target_id].strip()
+
+    h_payload = _anova_payload(
+        "anova.results.kruskal.h",
+        "table_cell",
+        "Kruskal-Wallis H statistic",
+        7.0,
+        tier="initial",
+        direction="none",
+        revision_step=0,
+    )
+    h_text = build_context_aware_fallback(h_payload)
+    assert "Kruskal-Wallis" in h_text
+    assert "7.00" in h_text
+
+    eps_payload = _anova_payload(
+        "anova.results.kruskal.epsilon_sq",
+        "table_cell",
+        "Epsilon squared effect size",
+        0.833,
+        tier="understand",
+        direction="technical",
+        revision_step=1,
+    )
+    eps_text = build_context_aware_fallback(eps_payload)
+    assert "epsilon squared" in eps_text.lower()
+    assert "0.83" in eps_text
+    assert "(H - k + 1)/(N - k)" in eps_text
+
+    dscf_payload = _anova_payload(
+        "anova.posthoc.dscf.p",
+        "table_cell",
+        "DSCF A - B p",
+        0.1932,
+        tier="initial",
+        direction="none",
+        revision_step=0,
+    )
+    dscf_text = build_context_aware_fallback(dscf_payload)
+    assert "DSCF" in dscf_text
+    assert "Dwass-Steel-Critchlow-Fligner" in dscf_text
+
+    badge_payload = _anova_payload(
+        "anova.assumptions.shapiro.badge",
+        "diagnostic_badge",
+        "Normality Violation Badge (Shapiro-Wilk)",
+        0.004,
+        tier="understand",
+        direction="technical",
+        revision_step=1,
+    )
+    assert badge_payload.diagnostics is not None
+    badge_payload.diagnostics.normality_violated = True
+    badge_payload.diagnostics.shapiro_p_min = 0.004
+    badge_payload.diagnostics.recommended_test = "kruskal"
+    badge_text = build_context_aware_fallback(badge_payload)
+    assert "H = 7.00" in badge_text
+    assert "p = 0.030" in badge_text
+
+    both_bad = _anova_payload(
+        "anova.results.fisher.f",
+        "table_cell",
+        "Fisher's F statistic",
+        28.966,
+        tier="initial",
+        direction="none",
+        revision_step=0,
+    )
+    assert both_bad.diagnostics is not None
+    both_bad.diagnostics.normality_violated = True
+    both_bad.diagnostics.shapiro_p_min = 0.004
+    both_bad.diagnostics.equal_variance_violated = True
+    both_bad.diagnostics.recommended_test = "kruskal"
+    both_bad_text = build_context_aware_fallback(both_bad)
+    assert "Kruskal-Wallis" in both_bad_text
+    assert "Welch" not in both_bad_text
+
+    system_prompt, _ = build_explain_prompts(h_payload)
+    assert "Kruskal-Wallis" in system_prompt
+    assert "kruskal_h" in system_prompt
+    assert "kruskal_p" in system_prompt
+    assert "kruskal_epsilon_sq" in system_prompt
+    assert "DSCF" in system_prompt
+    assert "Diagnostic gating rule" not in system_prompt
+    assert "Mann-Whitney" not in system_prompt
+
+    technical_sys, _ = build_explain_prompts(
+        _anova_payload(
+            "anova.results.kruskal.h",
+            "table_cell",
+            "Kruskal-Wallis H statistic",
+            7.0,
+            tier="understand",
+            direction="technical",
+            revision_step=1,
+        )
+    )
+    assert "epsilon squared" in technical_sys
+    assert "studentized range" in technical_sys
+
+    normal_payload = _anova_payload(
+        "anova.results.fisher.f",
+        "table_cell",
+        "Fisher's F statistic",
+        28.966,
+        tier="initial",
+        direction="none",
+        revision_step=0,
+    )
+    assert normal_payload.diagnostics is not None
+    normal_payload.diagnostics.normality_violated = True
+    normal_payload.diagnostics.shapiro_p_min = 0.004
+    normal_sys, _ = build_explain_prompts(normal_payload)
+    assert "Kruskal-Wallis H" in normal_sys
+    assert "DSCF pairwise" in normal_sys
+
+    eli5_sys, _ = build_explain_prompts(
+        _anova_payload(
+            "anova.results.kruskal.h",
+            "table_cell",
+            "Kruskal-Wallis H statistic",
+            7.0,
+            tier="confused",
+            direction="simpler",
+            revision_step=2,
+        )
+    )
+    assert "ordering check" in eli5_sys
 
 
 def test_anova_prompt_uses_anova_context_and_never_ttest_gating() -> None:
