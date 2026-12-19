@@ -1,3 +1,34 @@
+# Adversarial Review - S4.5.b OLS Diagnostics & Runnable Syntax
+
+Verdict: **PASS**
+
+Audited the full uncommitted diff on `feat/linear-regression-diagnostics` at `HEAD` `97c7b6ea750419e95ba394a5cbaa7d7c7a89cdea`.
+Reviewer: `@interrogator`.
+
+**Top Finding Fixed:** Durbin-Watson bootstrap now processes replicates in fixed batches of 8, bounding temporary arrays; generated syntax also emits `NA` for unrepresentable confidence bounds rather than overflowing.
+
+## Verification (independently rerun by reviewer)
+
+- Full backend suite with `-W error::ResourceWarning`: `335 passed` (one existing Starlette/httpx deprecation warning).
+- Targeted Ruff on all five changed backend files: pass.
+- `git diff --check`: pass.
+- Hygiene gate `verify-hygiene.sh --base origin/main`: PASS.
+- Direct 30,000-row diagnostics probe: `0.295s`, `122.1 MiB` peak RSS, finite bootstrap p-value. The added regression test also verifies no bootstrap request exceeds the fixed batch size.
+- Generated NumPy/SciPy syntax executed in a subprocess; deterministic Durbin-Watson p-value matches the API. A `1e308` outcome case passes with warnings treated as errors and prints `NA` for unrepresentable confidence bounds.
+- Production changes are approximately `347` net logic lines, within the `<= 400` slice limit.
+
+## Scope and Status
+
+- Reviewed OLS diagnostics (Shapiro-Wilk, Koenker Breusch-Pagan, Durbin-Watson bootstrap, continuous VIF/factor GVIF), runnable syntax, and extreme-value handling.
+- No implementation files were changed by this review. No live server smoke was run; this is a backend-only slice.
+- No commit or push was performed.
+
+## Verdict
+
+**PASS** at `HEAD 97c7b6ea750419e95ba394a5cbaa7d7c7a89cdea`.
+
+---
+
 # Adversarial Review - S4.5.a Linear Regression OLS Core
 
 Verdict: **PASS**

@@ -1333,3 +1333,159 @@ def generate_chi_square_syntax(
         "    print(f'Cochran check: {b5}/{int(expected.size)} expected < 5 (min={min_e:.2f})')",
     ])
     return "\n".join(lines) + "\n"
+
+
+_LINEAR_REGRESSION_BODY = """
+
+def level_key(name, raw):
+    if name not in NUMERIC_FACTORS:
+        return '' if is_missing(raw) else raw.strip()
+    num = to_number(raw)
+    if num is None:
+        return ''
+    if num == 0.0:
+        return '0'
+    return str(int(num)) if num.is_integer() else repr(num)
+
+
+def durbin_watson(e):
+    return np.sum(np.diff(e, axis=0) ** 2, axis=0) / np.sum(e ** 2, axis=0)
+
+
+def unscale(value):
+    scaled = float(value) * float(scale)
+    return scaled if math.isfinite(scaled) else None
+
+
+def format_bound(value):
+    return 'NA' if value is None else f'{value:.6g}'
+
+
+cases = []
+for r in rows:
+    y_val = to_number(r.get(DEPENDENT))
+    xs = [to_number(r.get(c)) for c in COVARIATES]
+    levels = [level_key(f, r.get(f)) for f in FACTORS]
+    if y_val is not None and None not in xs and all(levels):
+        cases.append((y_val, xs, levels))
+y = np.asarray([case[0] for case in cases], dtype=np.float64)
+columns, names, terms = [np.ones(len(cases))], ['Intercept'], []
+for i, c in enumerate(COVARIATES):
+    columns.append(np.asarray([case[1][i] for case in cases], dtype=np.float64))
+    names.append(VAR_LABELS[c])
+    terms.append(c)
+for i, f in enumerate(FACTORS):
+    for level in sorted({case[2][i] for case in cases}):
+        if level != REFERENCES[f]:
+            columns.append(np.asarray([float(case[2][i] == level) for case in cases]))
+            names.append(f'{VAR_LABELS[f]}[{LEVEL_LABELS.get(f, {}).get(level, level)}]')
+            terms.append(f)
+x = np.column_stack(columns)
+n, p = x.shape
+df_resid = n - p
+scale = float(np.max(np.abs(y)))
+scaled_y = y / scale
+beta = np.linalg.lstsq(x, scaled_y, rcond=None)[0]
+resid = scaled_y - x @ beta
+rss = float(resid @ resid)
+tss = float(np.sum((scaled_y - np.mean(scaled_y)) ** 2))
+if rss <= np.finfo(float).eps * tss * n:
+    resid, rss = np.zeros_like(resid), 0.0
+mse = rss / df_resid
+r2 = min(1.0, max(0.0, 1.0 - rss / tss))
+print(f'N={n}, excluded={len(rows) - n}')
+print(f'R2={r2:.6g}, adjusted R2={1.0 - (1.0 - r2) * (n - 1) / df_resid:.6g}, '
+      f'RMSE={math.sqrt(rss / n) * scale:.6g}')
+if mse > 0.0:
+    f_stat = (max(0.0, tss - rss) / (p - 1)) / mse
+    print(f'F({p - 1}, {df_resid})={f_stat:.6g}, p={stats.f.sf(f_stat, p - 1, df_resid):.6g}')
+    inv = np.linalg.pinv(x)
+    se = np.sqrt(np.maximum(np.diag(inv @ inv.T) * mse, 0.0))
+    crit = float(stats.t.ppf(0.975, df_resid))
+    for j, (name, b, s) in enumerate(zip(names, beta, se)):
+        t = b / s
+        ci_low, ci_high = unscale(b - crit * s), unscale(b + crit * s)
+        line = (f'{name}: estimate={unscale(b)}, SE={unscale(s)}, t={t:.6g}, '
+                f'p={2.0 * stats.t.sf(abs(t), df_resid):.6g}, '
+                f'95% CI=[{format_bound(ci_low)}, {format_bound(ci_high)}]')
+        if STANDARDIZED and j > 0 and terms[j - 1] in COVARIATES:
+            line += f', beta={b * np.std(x[:, j], ddof=1) / np.std(scaled_y, ddof=1):.6g}'
+        print(line)
+else:
+    for name, b in zip(names, beta):
+        print(f'{name}: estimate={b * scale:.6g} (perfect fit)')
+
+print('Assumption checks')
+if np.any(resid):
+    if 3 <= n <= 5000:
+        sw = stats.shapiro(resid)
+        print(f'Shapiro-Wilk W={sw.statistic:.6g}, p={sw.pvalue:.6g}')
+    sq = resid ** 2
+    if float(np.ptp(sq)) > 0.0:
+        aux = x @ np.linalg.lstsq(x, sq, rcond=None)[0]
+        aux_r2 = 1.0 - np.sum((sq - aux) ** 2) / np.sum((sq - np.mean(sq)) ** 2)
+        bp = n * min(1.0, max(0.0, float(aux_r2)))
+        print(f'Breusch-Pagan (Koenker) chi2({p - 1})={bp:.6g}, '
+              f'p={stats.chi2.sf(bp, p - 1):.6g}')
+    q = np.linalg.qr(x)[0]
+    rng = np.random.default_rng(DW_SEED)
+    dw = float(durbin_watson(resid))
+    lower_tail = upper_tail = valid_count = 0
+    for start in range(0, DW_REPS, 8):
+        batch_size = min(8, DW_REPS - start)
+        draws = resid[rng.integers(0, n, size=(n, batch_size))]
+        boot = draws - q @ (q.T @ draws)
+        boot = boot[:, np.sum(boot ** 2, axis=0) > 0.0]
+        boot_dw = durbin_watson(boot)
+        valid_count += len(boot_dw)
+        lower_tail += int(np.sum(dw >= boot_dw))
+        upper_tail += int(np.sum(dw <= boot_dw))
+    dw_p = min(1.0, 2.0 * (min(lower_tail, upper_tail) + 1) / (valid_count + 1))
+    print(f'Durbin-Watson DW={dw:.6g}, '
+          f'autocorrelation={(resid[1:] @ resid[:-1]) / (resid @ resid):.6g}, '
+          f'p={dw_p:.6g}')
+else:
+    print('Residuals are all zero; residual checks do not apply.')
+corr = np.atleast_2d(np.corrcoef(x[:, 1:], rowvar=False))
+full = np.linalg.slogdet(corr)[1]
+for term in dict.fromkeys(terms):
+    own = [i for i, t in enumerate(terms) if t == term]
+    rest = [i for i in range(len(terms)) if i not in own]
+    gvif = 1.0
+    if rest:
+        own_det = np.linalg.slogdet(corr[np.ix_(own, own)])[1]
+        rest_det = np.linalg.slogdet(corr[np.ix_(rest, rest)])[1]
+        gvif = max(1.0, math.exp(own_det + rest_det - full))
+    print(f'{VAR_LABELS[term]}: VIF={gvif:.6g}, tolerance={1.0 / gvif:.6g}, '
+          f'GVIF^(1/(2df))={gvif ** (1.0 / (2 * len(own))):.6g}')
+"""
+
+
+def generate_linear_regression_syntax(
+    *, dataset_name: str, dependent_var: str, covariates: list[str], factors: list[str],
+    numeric_factors: list[str], reference_levels: dict[str, str], standardized_beta: bool,
+    dw_reps: int, dw_seed: int, column_renames: dict[str, str] | None = None,
+    variable_labels: dict[str, str] | None = None,
+    value_labels: dict[str, dict[str, str]] | None = None,
+    measure_types: dict[str, str] | None = None,
+) -> str:
+    predictors = [*covariates, *factors]
+    lines = [
+        "# JamovAI - Reproducible Linear Regression (Python)",
+        "import csv", "import math", "import sys", "import numpy as np",
+        "from scipy import stats", "",
+        f"DATASET_PATH = sys.argv[1] if len(sys.argv) > 1 else {dataset_name!r}",
+        f"DEPENDENT = {dependent_var!r}", f"COVARIATES = {covariates!r}",
+        f"FACTORS = {factors!r}", f"NUMERIC_FACTORS = {numeric_factors!r}",
+        f"REFERENCES = {dict(reference_levels)!r}",
+        f"VAR_LABELS = {({v: (variable_labels or {}).get(v, v) for v in predictors})!r}",
+        f"LEVEL_LABELS = {({f: (value_labels or {}).get(f, {}) for f in factors})!r}",
+        f"STANDARDIZED = {standardized_beta!r}", f"DW_REPS = {dw_reps!r}",
+        f"DW_SEED = {dw_seed!r}",
+        *_metadata_header_lines(
+            variable_labels=variable_labels, value_labels=value_labels,
+            measure_types=measure_types,
+        ),
+        "", *_csv_preamble_lines("False", column_renames=column_renames),
+    ]
+    return "\n".join(lines) + _LINEAR_REGRESSION_BODY
