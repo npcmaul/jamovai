@@ -19,6 +19,7 @@ from app.stats.primitives import (
     compute_boxplot_group,
     compute_group_descriptives,
     compute_sample_moments,
+    compute_wilcoxon_signed_rank,
     to_finite_float,
 )
 from app.stats.syntax import build_syntax_metadata, generate_one_sample_ttest_syntax
@@ -86,24 +87,79 @@ def compute_one_sample_ttest(
     test_value = float(request.test_value)
     notes: list[str] = []
 
-    if se == 0.0:
-        if mean != test_value:
-            raise ValueError(
-                "Every observation is identical and differs from the test value; the one-sample "
-                "t statistic is undefined."
-            )
-        statistic, p_value = 0.0, 1.0
-        ci_low = ci_high = mean
-    else:
-        statistic = (mean - test_value) / se
-        p_value = float(2.0 * scipy_stats.t.sf(abs(statistic), df))
-        margin = float(scipy_stats.t.ppf(0.975, df)) * se
-        ci_low, ci_high = mean - margin, mean + margin
-
+    want_cohens_d = options.cohens_d and (options.student_t or not options.wilcoxon)
     cohens_d = (mean - test_value) / sd if sd > 0.0 else None
-    cohens_d_out = cohens_d if options.cohens_d else None
-    if options.cohens_d and sd == 0.0:
+    cohens_d_out = cohens_d if want_cohens_d else None
+    if want_cohens_d and sd == 0.0:
         notes.append("Cohen's d is undefined because the sample standard deviation is zero.")
+
+    rows: list[OneSampleTTestRow] = []
+    if options.student_t:
+        if se == 0.0:
+            if mean != test_value:
+                raise ValueError(
+                    "Every observation is identical and differs from the test value; the "
+                    "one-sample t statistic is undefined."
+                )
+            statistic, p_value = 0.0, 1.0
+            ci_low = ci_high = mean
+        else:
+            statistic = (mean - test_value) / se
+            p_value = float(2.0 * scipy_stats.t.sf(abs(statistic), df))
+            margin = float(scipy_stats.t.ppf(0.975, df)) * se
+            ci_low, ci_high = mean - margin, mean + margin
+        rows.append(
+            OneSampleTTestRow(
+                test_key="student",
+                test_name="Student's",
+                statistic=float(statistic),
+                df=df,
+                p_value=p_value,
+                mean=mean,
+                sd=sd,
+                se=se,
+                ci_low=float(ci_low),
+                ci_high=float(ci_high),
+                cohens_d=cohens_d_out,
+            )
+        )
+
+    if options.wilcoxon:
+        wx = compute_wilcoxon_signed_rank(values - test_value)
+        rows.append(
+            OneSampleTTestRow(
+                test_key="wilcoxon",
+                test_name="Wilcoxon W",
+                statistic=wx.w_plus,
+                df=None,
+                p_value=wx.p_value,
+                mean=None,
+                sd=None,
+                se=None,
+                ci_low=wx.ci_low,
+                ci_high=wx.ci_high,
+                cohens_d=None,
+                hl_diff=wx.hodges_lehmann,
+                rank_biserial_r=wx.rank_biserial_r if options.cohens_d else None,
+            )
+        )
+        if wx.n_zeros > 0:
+            if wx.n_nonzero == 0:
+                notes.append(
+                    f"All {wx.n_zeros} values equal the test value; Wilcoxon signed-rank "
+                    "returns W = 0, p = 1.000, r = 0.000."
+                )
+            else:
+                notes.append(
+                    f"{wx.n_zeros} value{'s' if wx.n_zeros != 1 else ''} equal to the test value "
+                    f"excluded from Wilcoxon signed-rank calculation (n_nonzero = {wx.n_nonzero})."
+                )
+        implied = test_value + wx.hodges_lehmann
+        implied = 0.0 if implied == 0.0 else implied
+        notes.append(
+            "Wilcoxon Hodges-Lehmann and its 95% CI are on the difference scale "
+            f"(value minus test value); implied pseudomedian = {implied:.3f}."
+        )
 
     shapiro_result: ShapiroResult | None = None
     if options.shapiro_wilk and SHAPIRO_MIN_N <= n <= SHAPIRO_MAX_N:
@@ -150,27 +206,13 @@ def compute_one_sample_ttest(
         measure_types=syntax_meta.measure_types,
     )
 
-    rows: list[OneSampleTTestRow] = []
-    if options.student_t:
-        rows.append(
-            OneSampleTTestRow(
-                test_name="Student's",
-                statistic=float(statistic),
-                df=df,
-                p_value=p_value,
-                mean=mean,
-                sd=sd,
-                se=se,
-                ci_low=float(ci_low),
-                ci_high=float(ci_high),
-                cohens_d=cohens_d_out,
-            )
-        )
-
     n_total = len(dataset.rows)
     diagnostics = OneSampleTTestDiagnostics(
         shapiro_p=shapiro_result.p_min if shapiro_result is not None else None,
         normality_violated=shapiro_result.violated if shapiro_result is not None else None,
+        recommended_test=(
+            "wilcoxon" if (shapiro_result is not None and shapiro_result.violated) else "student"
+        ),
     )
 
     return OneSampleTTestResponse(

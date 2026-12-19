@@ -220,6 +220,36 @@ SEED_STATIC_CONCEPTS: dict[str, str] = {
         "Rank-Biserial r measures Wilcoxon effect size (-1 to +1): "
         "0.1 small, 0.3 medium, 0.5+ large."
     ),
+    "one_sample.option.cohens_d": (
+        "Cohen's d reports effect size for Student's t, while Rank-Biserial r reports effect "
+        "size for Wilcoxon signed-rank (-1 to +1)."
+    ),
+    "one_sample.option.wilcoxon": (
+        "Wilcoxon signed-rank ranks non-zero gaps from the test value by size and is preferred "
+        "over Student's t when the values are skewed or non-normal."
+    ),
+    "one_sample.assumptions.shapiro.badge": (
+        "Summarizes the Shapiro-Wilk check of the values at 0.05; when normality fails, enable "
+        "Wilcoxon rank for a shape-free comparison."
+    ),
+    "one_sample.results.wilcoxon.w": (
+        "Wilcoxon W+ is the sum of absolute-gap ranks for values above the test value."
+    ),
+    "one_sample.results.wilcoxon.p": (
+        "Wilcoxon p-value gives the two-sided probability of this signed rank sum when the "
+        "median equals the test value."
+    ),
+    "one_sample.results.wilcoxon.hl_diff": (
+        "Hodges-Lehmann gap estimates the median of all Walsh pairwise averages of value minus "
+        "test value; add the test value to read it on the variable scale."
+    ),
+    "one_sample.results.wilcoxon.ci": (
+        "Wilcoxon 95% CI gives a distribution-free range for the Hodges-Lehmann gap (m >= 6)."
+    ),
+    "one_sample.results.wilcoxon.rank_biserial_r": (
+        "Rank-Biserial r measures Wilcoxon effect size (-1 to +1): "
+        "0.1 small, 0.3 medium, 0.5+ large."
+    ),
 }
 
 

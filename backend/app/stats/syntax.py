@@ -853,7 +853,24 @@ def generate_one_sample_ttest_syntax(
             ]
         )
 
-    if options.cohens_d:
+    if options.wilcoxon:
+        lines.extend(
+            [
+                "",
+                "# Non-parametric Wilcoxon signed-rank of values against TEST_VALUE",
+                "difference = sample - TEST_VALUE",
+            ]
+        )
+        lines.extend(_wilcoxon_syntax_lines("difference", options.cohens_d))
+        lines.extend(
+            [
+                "_pm = TEST_VALUE + hl_val",
+                "_pm = 0.0 if _pm == 0.0 else _pm",
+                "print(f'Implied pseudomedian: {_pm:.3f}')",
+            ]
+        )
+
+    if options.cohens_d and (options.student_t or not options.wilcoxon):
         lines.extend(
             [
                 "",

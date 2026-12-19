@@ -363,7 +363,8 @@ function summarizePaired(res: PairedTTestResponse) {
 }
 
 function summarizeOneSample(res: OneSampleTTestResponse) {
-  const row = res.ttest_rows[0];
+  const row = res.ttest_rows.find((r) => r.test_key === "student");
+  const wx = res.ttest_rows.find((r) => r.test_key === "wilcoxon");
   const desc = res.descriptives[0];
   return {
     analysis: {
@@ -372,13 +373,20 @@ function summarizeOneSample(res: OneSampleTTestResponse) {
       groups: desc && desc.n >= MIN_NON_IDENTIFYING_GROUP_N ? [{ name: desc.name, n: desc.n, mean: desc.mean, sd: desc.sd, median: desc.median }] : [],
       options_enabled: enabledOptions(res.analysis.options),
     },
-    diagnostics: { shapiro_p_min: res.diagnostics.shapiro_p, normality_violated: res.diagnostics.normality_violated },
+    diagnostics: {
+      shapiro_p_min: res.diagnostics.shapiro_p,
+      normality_violated: res.diagnostics.normality_violated,
+      recommended_test: res.diagnostics.recommended_test ?? null,
+    },
     resultsSummary: {
       one_sample_t: row?.statistic ?? null, one_sample_df: row?.df ?? null, one_sample_p: row?.p_value ?? null,
       one_sample_mean: row?.mean ?? desc?.mean ?? null, one_sample_sd: row?.sd ?? res.variable_sd,
       one_sample_se: row?.se ?? desc?.se ?? null, one_sample_ci_low: row?.ci_low ?? null,
-      one_sample_ci_high: row?.ci_high ?? null, one_sample_d: row?.cohens_d ?? res.cohens_d ?? null,
+      one_sample_ci_high: row?.ci_high ?? null, one_sample_d: row ? row.cohens_d : wx ? null : (res.cohens_d ?? null),
       one_sample_test_value: res.analysis.test_value,
+      wilcoxon_w: wx?.statistic ?? null, wilcoxon_p: wx?.p_value ?? null,
+      wilcoxon_hl: wx?.hl_diff ?? null, wilcoxon_ci_low: wx?.ci_low ?? null,
+      wilcoxon_ci_high: wx?.ci_high ?? null, rank_biserial_r: wx?.rank_biserial_r ?? null,
     },
   };
 }

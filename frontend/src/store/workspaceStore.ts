@@ -68,6 +68,7 @@ export const DEFAULT_PAIRED_OPTIONS: PairedTTestOptions = {
 
 export const DEFAULT_ONE_SAMPLE_OPTIONS: OneSampleTTestOptions = {
   student_t: true,
+  wilcoxon: false,
   cohens_d: true,
   shapiro_wilk: true,
   descriptives: true,

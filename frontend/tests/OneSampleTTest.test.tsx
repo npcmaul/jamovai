@@ -44,6 +44,8 @@ const RESULT: OneSampleTTestResponse = {
       ci_low: 17.9543,
       ci_high: 26.6171,
       cohens_d: 0.9152,
+      hl_diff: null,
+      rank_biserial_r: null,
     },
   ],
   cohens_d: 0.9152,
@@ -366,6 +368,7 @@ describe("One-sample t-test workspace slice", () => {
     useWorkspaceStore.setState({
       oneSampleOptions: {
         student_t: false,
+        wilcoxon: false,
         cohens_d: false,
         shapiro_wilk: false,
         descriptives: false,
@@ -383,6 +386,7 @@ describe("One-sample t-test workspace slice", () => {
           ...RESULT.analysis,
           options: {
             student_t: false,
+            wilcoxon: false,
             cohens_d: false,
             shapiro_wilk: false,
             descriptives: false,
@@ -411,6 +415,7 @@ describe("One-sample t-test workspace slice", () => {
       useWorkspaceStore.setState({
         oneSampleOptions: {
           student_t: false,
+          wilcoxon: false,
           cohens_d: true,
           shapiro_wilk: false,
           descriptives: false,
@@ -431,6 +436,7 @@ describe("One-sample t-test workspace slice", () => {
             ...RESULT.analysis,
             options: {
               student_t: false,
+              wilcoxon: false,
               cohens_d: true,
               shapiro_wilk: false,
               descriptives: false,
@@ -449,5 +455,145 @@ describe("One-sample t-test workspace slice", () => {
         "Cohen's d is undefined because the sample standard deviation is zero.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("renders unified Student + Wilcoxon APA table, hides df/SD/SE when Wilcoxon-only, and gates one_sample_d", () => {
+    const wxRow = {
+      test_key: "wilcoxon" as const,
+      test_name: "Wilcoxon W",
+      statistic: 27.0,
+      df: null,
+      p_value: 0.031,
+      mean: null,
+      sd: null,
+      se: null,
+      ci_low: 0.5,
+      ci_high: 8.5,
+      cohens_d: null,
+      hl_diff: 4.5,
+      rank_biserial_r: 0.929,
+    };
+
+    const { rerender } = render(<App initialEntered />);
+    const enableBtn = screen.getByTestId("enable-one-sample-wilcoxon-button");
+    fireEvent.click(enableBtn, { ctrlKey: true });
+    expect(useWorkspaceStore.getState().oneSampleOptions.wilcoxon).toBe(false);
+    fireEvent.click(enableBtn, { metaKey: true });
+    expect(useWorkspaceStore.getState().oneSampleOptions.wilcoxon).toBe(false);
+    expect(payloads.map((p) => p.target.id)).toEqual([
+      "one_sample.option.wilcoxon",
+      "one_sample.option.wilcoxon",
+    ]);
+    payloads.length = 0;
+
+    act(() => {
+      fireEvent.click(enableBtn);
+    });
+    expect(useWorkspaceStore.getState().oneSampleOptions.wilcoxon).toBe(true);
+
+    act(() => {
+      useWorkspaceStore.setState({
+        oneSampleOptions: { ...DEFAULT_ONE_SAMPLE_OPTIONS, wilcoxon: true },
+        oneSampleResult: {
+          ...RESULT,
+          analysis: {
+            ...RESULT.analysis,
+            options: { ...DEFAULT_ONE_SAMPLE_OPTIONS, wilcoxon: true },
+          },
+          diagnostics: {
+            shapiro_p: 0.0461,
+            normality_violated: true,
+            recommended_test: "wilcoxon",
+          },
+          ttest_rows: [...RESULT.ttest_rows, wxRow],
+        },
+      });
+    });
+    rerender(<App initialEntered />);
+
+    expect(screen.queryByTestId("enable-one-sample-wilcoxon-button")).toBeNull();
+    const table = screen.getByTestId("one-sample-table");
+    const bothHeaders = within(table)
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent);
+    expect(bothHeaders).toEqual([
+      "Test",
+      "Statistic (t / W)",
+      "df",
+      "p",
+      "Mean / HL gap",
+      "SD",
+      "SE",
+      "95% CI",
+      "Effect Size",
+    ]);
+    expect(within(table).getByText("Wilcoxon W").closest("td")).toHaveTextContent(
+      "Recommended",
+    );
+    expect(
+      table.querySelector('[data-explain-id="one_sample.results.wilcoxon.rank_biserial_r"]'),
+    ).toHaveTextContent("rrb = 0.929");
+    expect(
+      table.querySelector('[data-explain-id="one_sample.results.cohens_d"]'),
+    ).toHaveTextContent("d = 0.915");
+    expect(
+      screen.getByText(/Implied pseudomedian of the variable = 22\.500/i),
+    ).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.click(within(table).getByText("27.0"), { ctrlKey: true });
+      fireEvent.click(
+        screen.getByText(/values depart from a bell shape/i).closest("[data-explain-id]") as Element,
+        { ctrlKey: true },
+      );
+    });
+    expect(payloads[0]?.target.id).toBe("one_sample.results.wilcoxon.w");
+    expect(payloads[0]?.results_summary?.wilcoxon_w).toBeCloseTo(27.0);
+    expect(payloads[0]?.results_summary?.wilcoxon_hl).toBeCloseTo(4.5);
+    expect(payloads[0]?.results_summary?.wilcoxon_ci_low).toBeCloseTo(0.5);
+    expect(payloads[0]?.results_summary?.rank_biserial_r).toBeCloseTo(0.929);
+    expect(payloads[0]?.diagnostics?.recommended_test).toBe("wilcoxon");
+    expect(payloads[1]?.target.id).toBe("one_sample.assumptions.shapiro.badge");
+
+    act(() => {
+      useWorkspaceStore.setState({
+        oneSampleOptions: {
+          ...DEFAULT_ONE_SAMPLE_OPTIONS,
+          student_t: false,
+          wilcoxon: true,
+        },
+        oneSampleResult: {
+          ...RESULT,
+          cohens_d: 0.9152,
+          analysis: {
+            ...RESULT.analysis,
+            options: {
+              ...DEFAULT_ONE_SAMPLE_OPTIONS,
+              student_t: false,
+              wilcoxon: true,
+            },
+          },
+          diagnostics: {
+            shapiro_p: 0.0461,
+            normality_violated: true,
+            recommended_test: "wilcoxon",
+          },
+          ttest_rows: [{ ...wxRow, ci_low: null, ci_high: null }],
+        },
+      });
+    });
+    rerender(<App initialEntered />);
+
+    const wxTable = screen.getByTestId("one-sample-table");
+    const wxHeaders = within(wxTable)
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent);
+    expect(wxHeaders).toEqual(["Test", "W", "p", "HL", "95% CI", "Rank-Biserial r"]);
+    expect(screen.getByText(/needs at least 6 non-zero gaps/i)).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.click(within(wxTable).getByText("27.0"), { ctrlKey: true });
+    });
+    expect(payloads[2]?.results_summary?.one_sample_d).toBeNull();
   });
 });
